@@ -18,7 +18,7 @@ das decisões, a documentação OpenAPI, a carga inicial reproduzível e o READM
 | Item | Escolha |
 |---|---|
 | Linguagem | Java 21 (Temurin) |
-| Framework | Spring Boot 3.5.x (Web, Validation, Data JPA, Actuator) |
+| Framework | Spring Boot 3.5.16 (Web, Validation, Data JPA). A linha 4.x foi descartada: ela traz Jackson 3 e starters modularizados, e o ecossistema (springdoc 2.8.17) é mais maduro na 3.5 |
 | Build | Maven Wrapper (`mvnw`), sem Maven instalado |
 | Banco | PostgreSQL. Em produção e na demonstração, Supabase; alternativa local por `docker-compose.yml` |
 | Migrações | Flyway |
@@ -97,7 +97,7 @@ config/
 
 ### 4.1 Rede aérea
 - **Aeroporto**: `codigo` (identificador único, 3–4 letras maiúsculas), `nome` e
-  `quantidadeVagas`. As **vagas são numeradas de 1 a N** e exibidas como
+  `quantidadeVagas`. Distâncias, velocidades e autonomias são inteiros (km, km/h), o que torna a aritmética exata. As **vagas são numeradas de 1 a N** e exibidas como
   `POA-07`. Não há entidade Vaga: uma vaga é válida se `1 ≤ número ≤ N`.
 - **Aerovia**: `id` (único, informado pelo usuário, como `R9`), `origem`,
   `destino` e `distanciaKm > 0`, com `origem ≠ destino`. **É imutável**: não há
@@ -150,7 +150,7 @@ Value object `Altitude(pes)`, válida de 25.000 a 35.000 em passos de 1.000.
   - Chegada 15:50 com permanência de 20 min (saída 16:10) → 15h, 16h ✔.
   - Saída exatamente às 17:00 **não** ocupa o slot das 17h.
 - Fuso: um fuso único (`America/Sao_Paulo`), modelado com `LocalDateTime`.
-  "Agora" vem de um `Clock` injetado, que é substituível em testes.
+  "Agora" vem de um `Clock` injetado. A propriedade opcional `app.relogio.instante-fixo` fixa o relógio em testes e em demonstrações.
 
 ### 4.6 Cálculo da trajetória (`CalculadoraTrajetoria`)
 Para cada trecho:
@@ -171,12 +171,11 @@ aeronave), e por isso planos finalizados preservam suas informações.
 regras rodam e **todas as violações são acumuladas**, cada uma com `codigo`,
 `mensagem` e o `trecho` envolvido, quando houver. Novas regras são novos beans
 na lista. As regras dependentes do percurso são puladas se o percurso estiver
-estruturalmente quebrado (por exemplo, uma aerovia inexistente).
+estruturalmente quebrado (por exemplo, sem trechos). Uma aerovia, aeronave, piloto ou aeroporto inexistente é rejeitado já na edição (404) e protegido por FK, porque é integridade referencial e não regra de validação do plano.
 
 | Código | Regra |
 |---|---|
 | `PERCURSO_VAZIO` | Pelo menos um trecho |
-| `AEROVIA_INEXISTENTE` | Toda aerovia informada existe |
 | `ORIGEM_INCOMPATIVEL` | A origem da 1ª aerovia é igual à origem do plano |
 | `DESTINO_INCOMPATIVEL` | O destino da última aerovia é igual ao destino do plano |
 | `PERCURSO_DESCONTINUO` | O destino da aerovia *i* é igual à origem da *i+1* |
@@ -204,7 +203,7 @@ Interpretações registradas:
 - `ReservaAltitude(planoId, aeroviaId, altitude, slotInicio)` e
   `ReservaVaga(planoId, codigoAeroporto, numeroVaga, slotInicio)`, com uma linha
   por slot.
-- Geradas pelo domínio a partir da trajetória (`PlanoDeVoo.reservasNecessarias`).
+- Geradas pelo domínio a partir da trajetória (`Trajetoria.reservasNecessarias(planoId)`).
 - Planos em edição não têm reservas.
 
 ## 5. Casos de uso e consistência
@@ -224,9 +223,11 @@ Garantia contra condição de corrida: o banco tem **restrições UNIQUE**
 `(aerovia_id, altitude, slot_inicio)` e `(codigo_aeroporto, numero_vaga, slot_inicio)`.
 Se outra aprovação concorrente reservou o mesmo recurso entre o passo 2 e o 3,
 o INSERT falha, a transação inteira sofre **rollback** (nenhuma reserva parcial,
-plano em edição) e a API responde 409 `CONFLITO_RESERVA`. O plano tem uma coluna
-`@Version` (lock otimista) para evitar que edições e aprovações concorrentes
-do mesmo plano se sobreponham.
+plano em edição) e a API responde 409 `CONFLITO_RESERVA`. As operações que
+alteram um plano o carregam com **lock pessimista** (`SELECT … FOR UPDATE`), o
+que serializa edições, aprovações e cancelamentos concorrentes do mesmo plano.
+O lock otimista com `@Version` foi descartado, porque exigiria propagar a versão
+pelo domínio, que é separado das entidades JPA.
 
 Alternativas: um lock pessimista em tabela de recursos serializa tudo e é
 complexo; a verificação só na aplicação está sujeita a condição de corrida. A
@@ -283,8 +284,8 @@ URL nem `PATCH situacao`. Assim, cada transição fica explícita e documentada.
 ## 7. Persistência
 - Tabelas: `aeroporto`, `aerovia`, `piloto`, `aeronave` (SINGLE_TABLE com
   coluna `categoria` e colunas específicas anuláveis; alternativa considerada:
-  JOINED), `plano_voo` (com `version`), `trecho` (FK do plano, `ordem`,
-  `tipo_passagem`, vaga e permanência anuláveis), `reserva_altitude` e
+  JOINED), `plano_voo`, `trecho` (`@ElementCollection` com `@OrderColumn ordem`, FK do
+  plano, `tipo_passagem`, vaga e permanência anuláveis), `reserva_altitude` e
   `reserva_vaga` (FK do plano, UNIQUE conforme a seção 5).
 - **Entidades JPA separadas do domínio**, com mapeadores no adaptador.
   Alternativa considerada: anotar o domínio com JPA, que daria menos código mas
