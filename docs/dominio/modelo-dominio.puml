@@ -192,8 +192,8 @@ package "reserva" {
     vagas : List<ReservaVaga>
   }
   interface ConsultaOcupacao <<port>> {
-    altitudeOcupada(aerovia, altitude, slot) : boolean
-    vagaOcupada(aeroporto, vaga, slot) : boolean
+    slotsOcupadosAltitude(aerovia, altitude, periodo : Intervalo) : Set<Slot>
+    slotsOcupadosVaga(aeroporto, vaga, periodo : Intervalo) : Set<Slot>
   }
   ReservasPlano *-- ReservaAltitude
   ReservasPlano *-- ReservaVaga

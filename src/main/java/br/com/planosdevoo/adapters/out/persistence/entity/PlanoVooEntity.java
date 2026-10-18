@@ -10,6 +10,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.Fetch;
+import org.hibernate.annotations.FetchMode;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -31,6 +33,7 @@ public class PlanoVooEntity {
 
     /** A coluna {@code ordem} guarda 0..n-1; no domínio a ordem dos trechos é 1..n. */
     @ElementCollection(fetch = FetchType.EAGER)
+    @Fetch(FetchMode.SUBSELECT)
     @CollectionTable(name = "trecho", joinColumns = @JoinColumn(name = "plano_id"))
     @OrderColumn(name = "ordem")
     private List<TrechoEmbeddable> trechos = new ArrayList<>();

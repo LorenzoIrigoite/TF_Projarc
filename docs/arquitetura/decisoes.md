@@ -26,7 +26,7 @@ As dependências apontam sempre para dentro: os adaptadores conhecem a aplicaç�
 - *Microsserviços ou monólito modular por contexto* (rede, frota, planos): o plano depende de rede e de frota em toda validação, e a aprovação precisa de atomicidade entre reservas. Separar os módulos traria transações distribuídas ou acoplamento artificial.
 
 **Justificativa.**
-- As regras ficam no domínio e são testadas sem Spring nem banco: 56 testes de unidade rodam em menos de 1 s.
+- As regras ficam no domínio e são testadas sem Spring nem banco: os testes de unidade rodam em menos de 1 s.
 - Trocar a persistência ou o protocolo de entrada não toca o domínio.
 - As transações ficam explícitas na camada de aplicação.
 - *Concessão pragmática:* os serviços de aplicação usam `@Service` e `@Transactional` do Spring. Isolar até isso exigiria uma camada de fachada sem benefício concreto.
@@ -185,7 +185,7 @@ por chaves estrangeiras. A validação do plano trata apenas das regras de negó
 **Decisão.**
 - PostgreSQL. Na demonstração, um Supabase gerenciado (Session pooler, porta 5432, TLS).
 - Alternativa local documentada com `docker-compose.yml`.
-- O esquema e os dados de rede e frota são versionados por **Flyway** (`V1__esquema.sql`, `V2__rede_frota_inicial.sql`).
+- O esquema e os dados de rede e frota são versionados por **Flyway** (`V1__esquema.sql`, `V2__rede_frota_inicial.sql`, `V3__sequencias_reservas.sql`).
 - O Hibernate só valida o mapeamento (`ddl-auto=validate`).
 - As credenciais vêm de variáveis de ambiente (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`).
 - Os testes de integração usam H2 em modo PostgreSQL, com as mesmas migrações.
@@ -250,6 +250,21 @@ de referência. As ocupações devem ser *consequência* dos planos aprovados.
 
 **Justificativa.** Cada transição fica explícita, documentada e com respostas de erro específicas, o que facilita
 verificar o comportamento pela API.
+
+## D16. Desempenho com banco remoto
+
+**Contexto.** Na demonstração o banco é remoto (Supabase em us-east-1). Cada ida e volta leva cerca de 100 ms, então
+uma consulta por slot ou por plano tornaria lentas a aprovação e a listagem.
+
+**Decisão.**
+- A porta `ConsultaOcupacao` consulta **por período**, com uma consulta por recurso e por trecho, em vez de uma por slot.
+- As reservas usam sequências com incremento 50 (`V3`) e *JDBC batch*, o que dá poucas idas ao banco por aprovação.
+- A listagem de planos carrega a frota e a malha uma única vez, e os trechos com `FetchMode.SUBSELECT`.
+- `ConsultasEficientesIntegracaoTest` limita o número de comandos SQL gerados.
+
+**Alternativas.** Cache de segundo nível: mais complexidade e risco de servir dados desatualizados.
+
+**Justificativa.** O custo deixa de crescer com o tamanho da permanência ou com o número de planos.
 
 ## D15. Fora do escopo (decisão consciente)
 

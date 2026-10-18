@@ -14,6 +14,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -44,8 +45,8 @@ class AprovacaoAtomicaIntegracaoTest {
         servico.definirPercurso(id, List.of(
                 new DadosTrecho("R1", 30000, partida, false, null, null),
                 new DadosTrecho("R4", 30000, partida.plusMinutes(28), true, 2, 60)));
-        doReturn(false).when(reservas).altitudeOcupada(anyString(), any(), any());
-        doReturn(false).when(reservas).vagaOcupada(anyString(), anyInt(), any());
+        doReturn(Set.of()).when(reservas).slotsOcupadosAltitude(anyString(), any(), any());
+        doReturn(Set.of()).when(reservas).slotsOcupadosVaga(anyString(), anyInt(), any());
 
         assertThatThrownBy(() -> servico.aprovar(id)).isInstanceOf(ConflitoReservaException.class);
 

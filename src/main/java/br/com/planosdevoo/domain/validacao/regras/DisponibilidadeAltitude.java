@@ -20,9 +20,10 @@ public class DisponibilidadeAltitude implements RegraValidacao {
         Set<String> usadosNoPlano = new HashSet<>();
         for (TrechoCalculado t : ctx.trajetoria().trechos()) {
             String aerovia = t.aerovia().id();
+            Set<Slot> reservados = ctx.ocupacao().slotsOcupadosAltitude(aerovia, t.trecho().altitude(), t.usoAerovia());
             for (Slot slot : Slot.cobrindo(t.usoAerovia())) {
                 boolean conflitoInterno = !usadosNoPlano.add(aerovia + "|" + t.trecho().altitude().pes() + "|" + slot.inicio());
-                if (conflitoInterno || ctx.ocupacao().altitudeOcupada(aerovia, t.trecho().altitude(), slot)) {
+                if (conflitoInterno || reservados.contains(slot)) {
                     r.adicionar("ALTITUDE_INDISPONIVEL", "Altitude " + t.trecho().altitude().pes() + " da aerovia " + aerovia
                             + " indisponível no slot " + RegraValidacao.formatar(slot.inicio()) + "–" + slot.fim().toLocalTime()
                             + (conflitoInterno ? " (já usada por outro trecho deste plano)" : ""), t.ordem());

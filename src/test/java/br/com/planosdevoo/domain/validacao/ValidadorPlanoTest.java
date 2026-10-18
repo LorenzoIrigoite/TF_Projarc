@@ -5,6 +5,7 @@ import br.com.planosdevoo.domain.frota.Aeronave;
 import br.com.planosdevoo.domain.plano.PlanoDeVoo;
 import br.com.planosdevoo.domain.plano.Trecho;
 import br.com.planosdevoo.domain.reserva.ConsultaOcupacao;
+import br.com.planosdevoo.domain.tempo.Intervalo;
 import br.com.planosdevoo.domain.tempo.Slot;
 import br.com.planosdevoo.domain.trajetoria.Trajetoria;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static br.com.planosdevoo.domain.Fixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,6 +24,7 @@ class ValidadorPlanoTest {
     /** Ocupação em memória: chaves "R1|30000|2026-12-01T12:00" e "CWB|2|2026-12-01T13:00". */
     static class OcupacaoFalsa implements ConsultaOcupacao {
         final Set<String> ocupados = new HashSet<>();
+        int consultas;
 
         OcupacaoFalsa altitude(String aerovia, int pes, LocalDateTime slot) {
             ocupados.add(aerovia + "|" + pes + "|" + slot);
@@ -34,14 +37,28 @@ class ValidadorPlanoTest {
         }
 
         @Override
-        public boolean altitudeOcupada(String aeroviaId, Altitude altitude, Slot slot) {
-            return ocupados.contains(aeroviaId + "|" + altitude.pes() + "|" + slot.inicio());
+        public Set<Slot> slotsOcupadosAltitude(String aeroviaId, Altitude altitude, Intervalo periodo) {
+            consultas++;
+            return Slot.cobrindo(periodo).stream()
+                    .filter(s -> ocupados.contains(aeroviaId + "|" + altitude.pes() + "|" + s.inicio()))
+                    .collect(Collectors.toSet());
         }
 
         @Override
-        public boolean vagaOcupada(String codigoAeroporto, int numeroVaga, Slot slot) {
-            return ocupados.contains(codigoAeroporto + "|" + numeroVaga + "|" + slot.inicio());
+        public Set<Slot> slotsOcupadosVaga(String codigoAeroporto, int numeroVaga, Intervalo periodo) {
+            consultas++;
+            return Slot.cobrindo(periodo).stream()
+                    .filter(s -> ocupados.contains(codigoAeroporto + "|" + numeroVaga + "|" + s.inicio()))
+                    .collect(Collectors.toSet());
         }
+    }
+
+    @Test
+    void disponibilidadeConsultaCadaRecursoUmaVezPorTrechoENaoUmaVezPorSlot() {
+        OcupacaoFalsa ocupacao = new OcupacaoFalsa();
+        // permanência de 600 min = 11 slots de vaga; deve gerar 1 consulta de altitude + 1 de vaga
+        validar(PR_PAX, "FLN", "POA", em(18, 30), List.of(trecho("R8", 29000, em(18, 30), pouso(2, 600))), ocupacao);
+        assertThat(ocupacao.consultas).isEqualTo(2);
     }
 
     private final ValidadorPlano validador = ValidadorPlano.padrao();

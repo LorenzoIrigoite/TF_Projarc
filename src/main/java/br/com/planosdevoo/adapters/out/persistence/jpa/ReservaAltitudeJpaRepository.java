@@ -11,7 +11,8 @@ import java.util.List;
 
 public interface ReservaAltitudeJpaRepository extends JpaRepository<ReservaAltitudeEntity, Long> {
 
-    boolean existsByAeroviaIdAndAltitudeAndSlotInicio(String aeroviaId, int altitude, LocalDateTime slotInicio);
+    List<ReservaAltitudeEntity> findByAeroviaIdAndAltitudeAndSlotInicioGreaterThanEqualAndSlotInicioLessThan(
+            String aeroviaId, int altitude, LocalDateTime de, LocalDateTime ate);
 
     List<ReservaAltitudeEntity> findByAeroviaIdAndSlotInicioGreaterThanEqualAndSlotInicioLessThanOrderBySlotInicio(
             String aeroviaId, LocalDateTime de, LocalDateTime ate);

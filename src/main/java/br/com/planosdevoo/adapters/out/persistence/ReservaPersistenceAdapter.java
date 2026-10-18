@@ -10,13 +10,17 @@ import br.com.planosdevoo.domain.Altitude;
 import br.com.planosdevoo.domain.reserva.ReservaAltitude;
 import br.com.planosdevoo.domain.reserva.ReservaVaga;
 import br.com.planosdevoo.domain.reserva.ReservasPlano;
+import br.com.planosdevoo.domain.tempo.Intervalo;
 import br.com.planosdevoo.domain.tempo.Slot;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Reservas de altitudes e vagas. As restrições UNIQUE do banco são a garantia final contra
@@ -75,14 +79,19 @@ class ReservaPersistenceAdapter implements ReservaRepository {
                 .stream().map(ReservaPersistenceAdapter::paraDominio).toList();
     }
 
+    /** Slots que intersectam [inicio, fim): começam entre a hora cheia do início e antes do fim. */
     @Override
-    public boolean altitudeOcupada(String aeroviaId, Altitude altitude, Slot slot) {
-        return altitudes.existsByAeroviaIdAndAltitudeAndSlotInicio(aeroviaId, altitude.pes(), slot.inicio());
+    public Set<Slot> slotsOcupadosAltitude(String aeroviaId, Altitude altitude, Intervalo periodo) {
+        return altitudes.findByAeroviaIdAndAltitudeAndSlotInicioGreaterThanEqualAndSlotInicioLessThan(
+                        aeroviaId, altitude.pes(), periodo.inicio().truncatedTo(ChronoUnit.HOURS), periodo.fim())
+                .stream().map(e -> new Slot(e.getSlotInicio())).collect(Collectors.toSet());
     }
 
     @Override
-    public boolean vagaOcupada(String codigoAeroporto, int numeroVaga, Slot slot) {
-        return vagas.existsByCodigoAeroportoAndNumeroVagaAndSlotInicio(codigoAeroporto, numeroVaga, slot.inicio());
+    public Set<Slot> slotsOcupadosVaga(String codigoAeroporto, int numeroVaga, Intervalo periodo) {
+        return vagas.findByCodigoAeroportoAndNumeroVagaAndSlotInicioGreaterThanEqualAndSlotInicioLessThan(
+                        codigoAeroporto, numeroVaga, periodo.inicio().truncatedTo(ChronoUnit.HOURS), periodo.fim())
+                .stream().map(e -> new Slot(e.getSlotInicio())).collect(Collectors.toSet());
     }
 
     private static ReservaAltitude paraDominio(ReservaAltitudeEntity e) {

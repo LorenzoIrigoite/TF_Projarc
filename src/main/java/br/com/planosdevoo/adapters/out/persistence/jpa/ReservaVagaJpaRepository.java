@@ -11,7 +11,8 @@ import java.util.List;
 
 public interface ReservaVagaJpaRepository extends JpaRepository<ReservaVagaEntity, Long> {
 
-    boolean existsByCodigoAeroportoAndNumeroVagaAndSlotInicio(String codigoAeroporto, int numeroVaga, LocalDateTime slotInicio);
+    List<ReservaVagaEntity> findByCodigoAeroportoAndNumeroVagaAndSlotInicioGreaterThanEqualAndSlotInicioLessThan(
+            String codigoAeroporto, int numeroVaga, LocalDateTime de, LocalDateTime ate);
 
     List<ReservaVagaEntity> findByCodigoAeroportoAndSlotInicioGreaterThanEqualAndSlotInicioLessThanOrderBySlotInicio(
             String codigoAeroporto, LocalDateTime de, LocalDateTime ate);

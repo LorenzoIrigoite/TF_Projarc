@@ -25,9 +25,10 @@ public class DisponibilidadeVaga implements RegraValidacao {
                 continue;
             }
             String aeroporto = t.aerovia().destino();
+            Set<Slot> reservados = ctx.ocupacao().slotsOcupadosVaga(aeroporto, pouso.numeroVaga(), t.permanencia().orElseThrow());
             for (Slot slot : Slot.cobrindo(t.permanencia().orElseThrow())) {
                 boolean conflitoInterno = !usadasNoPlano.add(aeroporto + "|" + pouso.numeroVaga() + "|" + slot.inicio());
-                if (conflitoInterno || ctx.ocupacao().vagaOcupada(aeroporto, pouso.numeroVaga(), slot)) {
+                if (conflitoInterno || reservados.contains(slot)) {
                     r.adicionar("VAGA_INDISPONIVEL", "Vaga " + Aeroporto.rotuloVaga(aeroporto, pouso.numeroVaga())
                             + " indisponível no slot " + RegraValidacao.formatar(slot.inicio()) + "–" + slot.fim().toLocalTime()
                             + (conflitoInterno ? " (já usada por outro pouso deste plano)" : ""), t.ordem());

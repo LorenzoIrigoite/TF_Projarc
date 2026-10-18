@@ -112,9 +112,20 @@ public class PlanoDeVooService {
         return detalhar(carregar(id));
     }
 
+    /** Carrega frota e malha uma única vez para calcular as trajetórias de todos os planos listados. */
     @Transactional(readOnly = true)
     public List<PlanoDetalhado> listar(Optional<SituacaoPlano> situacao) {
-        return planos.listar(situacao).stream().map(this::detalhar).toList();
+        List<PlanoDeVoo> encontrados = planos.listar(situacao);
+        if (encontrados.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Aeronave> frotaPorPrefixo = frota.listarAeronaves().stream()
+                .collect(Collectors.toMap(Aeronave::prefixo, Function.identity()));
+        Map<String, Aerovia> malha = aerovias.listar().stream()
+                .collect(Collectors.toMap(Aerovia::id, Function.identity()));
+        return encontrados.stream()
+                .map(p -> new PlanoDetalhado(p, Trajetoria.calcular(p, frotaPorPrefixo.get(p.prefixoAeronave()), malha)))
+                .toList();
     }
 
     @Transactional(readOnly = true)

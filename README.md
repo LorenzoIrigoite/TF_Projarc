@@ -58,7 +58,7 @@ src/main/java/br/com/planosdevoo/
   config/        Clock, ValidadorPlano, OpenAPI
 src/main/resources/
   application.yml
-  db/migration/  V1__esquema.sql, V2__rede_frota_inicial.sql
+  db/migration/  V1__esquema.sql, V2__rede_frota_inicial.sql, V3__sequencias_reservas.sql
 docs/            UML, C4, decisões, roteiro de demonstração
 docker-compose.yml  PostgreSQL local (alternativa ao Supabase)
 ```
@@ -126,11 +126,11 @@ Depois, reinicie a aplicação.
 ./mvnw clean verify        # Windows: .\mvnw.cmd clean verify
 ```
 
-São **93 testes** e nenhum precisa de banco externo:
+São **98 testes** e nenhum precisa de banco externo:
 
 - testes de **domínio** (slots, trajetória, restrições e cada regra de validação);
 - testes de **integração** com H2 em modo PostgreSQL, rodando as mesmas migrações Flyway: persistência, casos de uso,
-  atomicidade da aprovação, cancelamento, API REST via MockMvc e carga inicial.
+  atomicidade da aprovação, cancelamento, API REST via MockMvc, carga inicial e número de consultas SQL.
 
 ## 3. Executar
 
@@ -247,9 +247,12 @@ Todas as respostas de erro são `application/problem+json` (RFC 7807) e trazem a
 | Status | Quando |
 |---|---|
 | 200 / 201 | Sucesso. A validação sempre responde 200, com `valido` e `violacoes` |
-| 400 `DADOS_INVALIDOS` | JSON malformado, campo obrigatório ausente, altitude fora da faixa, pouso sem vaga |
-| 404 `RECURSO_NAO_ENCONTRADO` | Plano, aeroporto, aerovia, piloto ou aeronave inexistente |
+| 400 `DADOS_INVALIDOS` | JSON malformado, campo obrigatório ausente ou longo demais, data fora do formato ISO, altitude fora da faixa, pouso sem vaga, parâmetro inválido |
+| 404 `RECURSO_NAO_ENCONTRADO` | Plano, aeroporto, aerovia, piloto ou aeronave inexistente; rota inexistente |
+| 405 `METODO_NAO_SUPORTADO` | Método HTTP não suportado. Por exemplo, `DELETE` em aerovia, que é imutável |
 | 409 `OPERACAO_NAO_PERMITIDA` | Operação incompatível com a situação: editar ou validar fora de edição, cancelar plano já executado |
 | 409 `RECURSO_DUPLICADO` | Código de aeroporto, id de aerovia ou prefixo já cadastrado |
 | 409 `CONFLITO_RESERVA` | Recurso reservado por outra aprovação concorrente. Nada é reservado |
+| 409 `CONFLITO_CONCORRENTE` | Outra alteração simultânea conflitou com a operação. Tente novamente |
 | 422 `PLANO_REPROVADO` | A aprovação falhou nas regras. Traz a lista `violacoes`, e o plano continua em edição, sem reservas |
+| 500 `ERRO_INTERNO` | Erro inesperado. Os detalhes vão só para o log |

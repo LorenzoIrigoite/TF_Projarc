@@ -34,7 +34,7 @@ Container_Boundary(api, "API de Planos de Voo (Spring Boot)") {
 
   Boundary(saida, "Adaptadores de saída (adapters.out.persistence)") {
     Component(persist, "Persistence Adapters", "Spring Data JPA / Hibernate", "Implementam as portas; mapeiam domínio <-> entidades JPA; convertem violação de UNIQUE em ConflitoReservaException; lock pessimista do plano.")
-    Component(flyway, "Migrações Flyway", "SQL", "V1 esquema (UNIQUE de reservas), V2 malha, pilotos e aeronaves iniciais.")
+    Component(flyway, "Migrações Flyway", "SQL", "V1 esquema (UNIQUE de reservas), V2 malha, pilotos e aeronaves iniciais, V3 sequências para inserção em lote.")
   }
 }
 

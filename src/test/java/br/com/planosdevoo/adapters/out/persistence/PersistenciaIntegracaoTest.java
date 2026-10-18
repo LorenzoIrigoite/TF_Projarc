@@ -20,6 +20,7 @@ import br.com.planosdevoo.domain.plano.Trecho;
 import br.com.planosdevoo.domain.reserva.ReservaAltitude;
 import br.com.planosdevoo.domain.reserva.ReservaVaga;
 import br.com.planosdevoo.domain.reserva.ReservasPlano;
+import br.com.planosdevoo.domain.tempo.Intervalo;
 import br.com.planosdevoo.domain.tempo.Slot;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -111,8 +112,8 @@ class PersistenciaIntegracaoTest {
                 List.of(new ReservaVaga(b, "CWB", 2, slot), new ReservaVaga(b, "CWB", 2, slot)))))
                 .isInstanceOf(ConflitoReservaException.class);
         assertThat(reservas.doPlano(b).vazio()).isTrue();
-        assertThat(reservas.altitudeOcupada("R1", new Altitude(30000), slot)).isTrue();
-        assertThat(reservas.altitudeOcupada("R1", new Altitude(31000), slot)).isFalse();
+        assertThat(reservas.slotsOcupadosAltitude("R1", new Altitude(30000), new Intervalo(dia(5, 12, 30), dia(5, 13, 0)))).containsExactly(slot);
+        assertThat(reservas.slotsOcupadosAltitude("R1", new Altitude(31000), new Intervalo(dia(5, 12, 0), dia(5, 13, 0)))).isEmpty();
     }
 
     @Test
@@ -127,7 +128,8 @@ class PersistenciaIntegracaoTest {
 
         assertThat(reservas.altitudesOcupadas("R2", dia(6, 10, 0), dia(6, 11, 0))).hasSize(1);
         assertThat(reservas.vagasOcupadas("POA", dia(6, 10, 0), dia(6, 11, 0))).hasSize(2);
-        assertThat(reservas.vagaOcupada("POA", 3, new Slot(dia(6, 10, 0)))).isTrue();
+        assertThat(reservas.slotsOcupadosVaga("POA", 3, new Intervalo(dia(6, 9, 30), dia(6, 10, 1)))).containsExactly(new Slot(dia(6, 10, 0)));
+        assertThat(reservas.slotsOcupadosVaga("POA", 3, new Intervalo(dia(6, 9, 0), dia(6, 10, 0)))).as("fim exclusivo").isEmpty();
 
         reservas.removerDoPlano(a);
         assertThat(reservas.doPlano(a).vazio()).isTrue();
