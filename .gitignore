@@ -1,0 +1,8 @@
+target/
+.env
+tools/
+.superpowers/
+.idea/
+*.iml
+.vscode/
+HELP.md
