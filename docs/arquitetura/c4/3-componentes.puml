@@ -1,0 +1,58 @@
+@startuml 3-componentes
+!pragma layout smetana
+!include <C4/C4_Component>
+LAYOUT_WITH_LEGEND()
+
+title C4 — Nível 3: Componentes da API (arquitetura hexagonal)
+
+System_Ext(cliente, "Cliente HTTP", "Swagger UI, REST Client, curl")
+ContainerDb(db, "PostgreSQL", "Supabase / docker-compose", "Tabelas + UNIQUE de reservas")
+
+Container_Boundary(api, "API de Planos de Voo (Spring Boot)") {
+
+  Boundary(entrada, "Adaptadores de entrada (adapters.in)") {
+    Component(controllers, "Controllers REST", "Spring Web MVC", "RedeAereaController, FrotaController, PlanoDeVooController, DisponibilidadeController. Convertem DTOs <-> comandos/resultados; Bean Validation.")
+    Component(erros, "ApiExceptionHandler", "@RestControllerAdvice", "Traduz exceções em ProblemDetail (400/404/409/422) com 'codigo' e 'violacoes'.")
+    Component(openapi, "Documentação OpenAPI", "springdoc-openapi", "/v3/api-docs e /swagger-ui.html")
+    Component(carga, "CargaInicialPlanos", "ApplicationRunner", "Cria e aprova os planos da data de referência usando os casos de uso.")
+  }
+
+  Boundary(aplicacao, "Aplicação (application)") {
+    Component(planoSvc, "PlanoDeVooService", "Serviço transacional", "Criar/editar percurso, validar, aprovar (revalida + reserva tudo ou nada), cancelar (libera), abandonar, consultar.")
+    Component(cadastroSvc, "RedeAereaService / FrotaService", "Serviços", "Consulta e cadastro de aeroportos, aerovias (somente inserção), pilotos e aeronaves.")
+    Component(dispSvc, "DisponibilidadeService", "Serviço", "Altitudes e vagas livres por período (retrato do momento).")
+    Component(portas, "Portas de saída", "Interfaces", "AeroportoRepository, AeroviaRepository, PilotoRepository, AeronaveRepository, PlanoDeVooRepository, ReservaRepository (estende ConsultaOcupacao).")
+  }
+
+  Boundary(dominio, "Domínio (domain) — Java puro, sem Spring/JPA") {
+    Component(agregado, "PlanoDeVoo e Trechos", "Agregado", "Ciclo de vida (EM_EDICAO, APROVADO, CANCELADO, ABANDONADO); só edita em EM_EDICAO.")
+    Component(frota, "Aeronave + RestricaoOperacao", "Hierarquia + Strategy", "Categorias e suas regras de operação (altitudes, janela horária); autonomia com margem de 15%.")
+    Component(trajetoria, "Trajetoria", "Cálculo", "Duração, chegada, entrada esperada e reservas necessárias por slot.")
+    Component(validador, "ValidadorPlano + RegraValidacao", "Specification", "10 regras independentes que acumulam violações.")
+    Component(tempo, "Intervalo / Slot", "Value objects", "Intervalos semiabertos e slots de uma hora.")
+  }
+
+  Boundary(saida, "Adaptadores de saída (adapters.out.persistence)") {
+    Component(persist, "Persistence Adapters", "Spring Data JPA / Hibernate", "Implementam as portas; mapeiam domínio <-> entidades JPA; convertem violação de UNIQUE em ConflitoReservaException; lock pessimista do plano.")
+    Component(flyway, "Migrações Flyway", "SQL", "V1 esquema (UNIQUE de reservas), V2 malha, pilotos e aeronaves iniciais.")
+  }
+}
+
+Rel(cliente, controllers, "HTTP/JSON")
+Rel(cliente, openapi, "Consulta a documentação")
+Rel(controllers, planoSvc, "Usa")
+Rel(controllers, cadastroSvc, "Usa")
+Rel(controllers, dispSvc, "Usa")
+Rel(carga, planoSvc, "Usa")
+Rel(planoSvc, agregado, "Carrega e altera")
+Rel(planoSvc, trajetoria, "Calcula")
+Rel(planoSvc, validador, "Valida com a ocupação atual")
+Rel(planoSvc, portas, "Usa")
+Rel(cadastroSvc, portas, "Usa")
+Rel(dispSvc, portas, "Usa")
+Rel(validador, frota, "Aplica restrições")
+Rel(trajetoria, tempo, "Usa")
+Rel(persist, portas, "Implementa")
+Rel(persist, db, "SQL via JDBC")
+Rel(flyway, db, "Migra o esquema na inicialização")
+@enduml
