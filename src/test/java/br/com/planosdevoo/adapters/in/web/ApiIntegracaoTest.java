@@ -175,12 +175,36 @@ class ApiIntegracaoTest {
                 """).andExpect(status().isBadRequest()).andExpect(jsonPath("$.erros.altitude").exists());
         postJson("/api/planos", """
                 {"pilotoId": 1, "aeronave": "PR-PAS", "origem": "POA", "destino": "CWB", "partida": "amanhã"}
-                """).andExpect(status().isBadRequest());
+                """).andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
         postJson("/api/aeronaves", """
                 {"categoria": "BALAO", "prefixo": "PR-BAL", "velocidadeCruzeiroKmh": 20, "autonomiaKm": 50}
-                """).andExpect(status().isBadRequest());
-        mvc.perform(get("/api/planos").param("situacao", "VOANDO")).andExpect(status().isBadRequest());
+                """).andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
+        postJson("/api/planos", "{ isto não é json").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
+        mvc.perform(get("/api/planos").param("situacao", "VOANDO")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
+        mvc.perform(get("/api/planos/abc")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
+        mvc.perform(get("/api/disponibilidade/aerovias/R1/altitudes").param("inicio", "2026-12-01T10:00"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
         mvc.perform(delete("/api/planos/" + id + "/trechos/5")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void valoresMaioresQueOPermitidoSaoDadosInvalidosENaoConflito() throws Exception {
+        postJson("/api/aerovias", """
+                {"id": "AEROVIA-COM-IDENTIFICADOR-LONGO", "origem": "POA", "destino": "GRU", "distanciaKm": 10}
+                """).andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
+        postJson("/api/pilotos", "{\"nome\": \"" + "x".repeat(201) + "\"}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
+    }
+
+    @Test
+    void rotaOuMetodoInexistentesTambemTrazemCodigo() throws Exception {
+        mvc.perform(get("/api/naoexiste")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.codigo").value("RECURSO_NAO_ENCONTRADO"));
+        mvc.perform(delete("/api/aerovias/R1")).andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.codigo").value("METODO_NAO_SUPORTADO"));
     }
 
     @Test
