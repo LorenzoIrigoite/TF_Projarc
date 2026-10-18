@@ -135,6 +135,20 @@ class PlanoDeVooServiceIntegracaoTest {
     }
 
     @Test
+    void edicaoDePlanoAprovadoExigeEstadoAntesDeValidarAerovia() {
+        long id = planoPoaCwb(fev(7, 12, 0), 33000, 8);
+        servico.aprovar(id);
+        DadosTrecho inexistente = new DadosTrecho("R404", 33000, fev(7, 12, 0), false, null, null);
+
+        assertThatThrownBy(() -> servico.definirPercurso(id, List.of(inexistente)))
+                .isInstanceOf(OperacaoNaoPermitidaException.class);
+        assertThatThrownBy(() -> servico.adicionarTrecho(id, inexistente))
+                .isInstanceOf(OperacaoNaoPermitidaException.class);
+        assertThatThrownBy(() -> servico.substituirTrecho(id, 1, inexistente))
+                .isInstanceOf(OperacaoNaoPermitidaException.class);
+    }
+
+    @Test
     void referenciasInexistentesSaoRejeitadas() {
         assertThatThrownBy(() -> servico.criar(new NovoPlano(999L, "PR-PAS", "POA", "CWB", fev(7, 12, 0))))
                 .isInstanceOf(RecursoNaoEncontradoException.class);

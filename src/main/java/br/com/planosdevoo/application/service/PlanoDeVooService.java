@@ -80,6 +80,7 @@ public class PlanoDeVooService {
     @Transactional
     public PlanoDetalhado definirPercurso(long id, List<DadosTrecho> trechos) {
         PlanoDeVoo plano = carregarParaAtualizacao(id);
+        plano.exigirEmEdicao();
         plano.definirPercurso(converter(trechos));
         return detalhar(planos.salvar(plano));
     }
@@ -87,6 +88,7 @@ public class PlanoDeVooService {
     @Transactional
     public PlanoDetalhado adicionarTrecho(long id, DadosTrecho trecho) {
         PlanoDeVoo plano = carregarParaAtualizacao(id);
+        plano.exigirEmEdicao();
         plano.adicionarTrecho(converter(List.of(trecho)).getFirst());
         return detalhar(planos.salvar(plano));
     }
@@ -94,6 +96,7 @@ public class PlanoDeVooService {
     @Transactional
     public PlanoDetalhado substituirTrecho(long id, int ordem, DadosTrecho trecho) {
         PlanoDeVoo plano = carregarParaAtualizacao(id);
+        plano.exigirEmEdicao();
         plano.substituirTrecho(ordem, converter(List.of(trecho)).getFirst());
         return detalhar(planos.salvar(plano));
     }
@@ -106,6 +109,11 @@ public class PlanoDeVooService {
     }
 
     // ---- Consulta
+
+    @Transactional(readOnly = true)
+    public boolean existeAlgum() {
+        return planos.existeAlgum();
+    }
 
     @Transactional(readOnly = true)
     public PlanoDetalhado buscar(long id) {

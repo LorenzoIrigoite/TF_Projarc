@@ -1,6 +1,5 @@
 package br.com.planosdevoo.adapters.in.carga;
 
-import br.com.planosdevoo.application.port.out.PlanoDeVooRepository;
 import br.com.planosdevoo.application.service.DadosTrecho;
 import br.com.planosdevoo.application.service.NovoPlano;
 import br.com.planosdevoo.application.service.PlanoDeVooService;
@@ -33,19 +32,17 @@ public class CargaInicialPlanos implements ApplicationRunner {
     private static final LocalDate REFERENCIA = LocalDate.of(2026, 12, 1);
 
     private final PlanoDeVooService servico;
-    private final PlanoDeVooRepository planos;
     private final Clock relogio;
 
-    public CargaInicialPlanos(PlanoDeVooService servico, PlanoDeVooRepository planos, Clock relogio) {
+    public CargaInicialPlanos(PlanoDeVooService servico, Clock relogio) {
         this.servico = servico;
-        this.planos = planos;
         this.relogio = relogio;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (planos.existeAlgum()) {
+        if (servico.existeAlgum()) {
             LOG.info("Carga inicial de planos ignorada: já existem planos na base");
             return;
         }
