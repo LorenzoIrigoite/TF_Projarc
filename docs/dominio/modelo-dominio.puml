@@ -1,0 +1,238 @@
+@startuml modelo-dominio
+!pragma layout smetana
+title Modelo de Domínio — Sistema de Gestão de Planos de Voo
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam shadowing false
+hide empty members
+
+package "rede" {
+  class Aeroporto <<value object>> {
+    codigo : String {id, 3–4 letras}
+    nome : String
+    quantidadeVagas : int
+    --
+    possuiVaga(numero : int) : boolean
+    rotuloVaga(numero : int) : String
+  }
+  class Aerovia <<imutável>> {
+    id : String {id}
+    distanciaKm : int
+    --
+    duracaoMinutos(velocidadeKmh : int) : int
+  }
+  Aerovia "*" --> "1" Aeroporto : origem
+  Aerovia "*" --> "1" Aeroporto : destino
+}
+
+class Altitude <<value object>> {
+  pes : int {25000..35000, passo 1000}
+  --
+  {static} todas() : List<Altitude>
+}
+
+package "frota" {
+  class Piloto {
+    id : Long {id}
+    nome : String
+  }
+  abstract class Aeronave {
+    prefixo : String {id}
+    velocidadeCruzeiroKmh : int
+    autonomiaKm : int
+    --
+    {abstract} categoria() : CategoriaAeronave
+    {abstract} restricoes() : List<RestricaoOperacao>
+    verificarOperacao(a : Altitude, uso : Intervalo) : List<String>
+    dentroDaAutonomia(distanciaKm : int) : boolean
+    alcanceSeguroKm() : int  // 85% da autonomia
+  }
+  class AeronaveParticular {
+    empresaManutencao : String
+  }
+  class AeronaveComercialPassageiros {
+    companhiaAerea : String
+    capacidadePassageiros : int
+  }
+  class AeronaveComercialCarga {
+    companhiaAerea : String
+    capacidadeToneladas : int
+  }
+  enum CategoriaAeronave {
+    PARTICULAR
+    COMERCIAL_PASSAGEIROS
+    COMERCIAL_CARGA
+  }
+  interface RestricaoOperacao <<strategy>> {
+    verificar(a : Altitude, uso : Intervalo) : Optional<String>
+  }
+  class AltitudesPermitidas {
+    permitidas : Set<Altitude>
+  }
+  class AltitudeMinima {
+    minima : Altitude
+  }
+  class JanelaHoraria {
+    inicio : LocalTime
+    fim : LocalTime
+  }
+  Aeronave <|-- AeronaveParticular
+  Aeronave <|-- AeronaveComercialPassageiros
+  Aeronave <|-- AeronaveComercialCarga
+  Aeronave ..> CategoriaAeronave
+  Aeronave "1" o-- "1..*" RestricaoOperacao : restrições da categoria
+  RestricaoOperacao <|.. AltitudesPermitidas
+  RestricaoOperacao <|.. AltitudeMinima
+  RestricaoOperacao <|.. JanelaHoraria
+  note right of AeronaveParticular : AltitudesPermitidas{25, 26, 27 mil pés}
+  note right of AeronaveComercialPassageiros : AltitudeMinima(28 mil pés)
+  note right of AeronaveComercialCarga : JanelaHoraria[00:00, 06:00)
+}
+
+package "plano" {
+  class PlanoDeVoo <<aggregate root>> {
+    id : Long {id}
+    partidaPrevista : LocalDateTime
+    situacao : SituacaoPlano
+    --
+    alterarDados(...)
+    definirPercurso(trechos : List<Trecho>)
+    adicionarTrecho(t : Trecho)
+    substituirTrecho(ordem : int, t : Trecho)
+    removerTrecho(ordem : int)
+    exigirEmEdicao()
+    aprovar()
+    abandonar()
+    cancelar(agora : LocalDateTime)
+  }
+  class Trecho <<value object>> {
+    entradaPrevista : LocalDateTime
+  }
+  interface Passagem <<sealed>>
+  class Sobrevoo <<value object>>
+  class Pouso <<value object>> {
+    numeroVaga : int
+    permanenciaMinutos : int
+  }
+  enum SituacaoPlano {
+    EM_EDICAO
+    APROVADO
+    CANCELADO
+    ABANDONADO
+    --
+    podeIrPara(destino) : boolean
+  }
+  PlanoDeVoo "1" *-- "0..*" Trecho : percurso {ordenado}
+  PlanoDeVoo --> "1" SituacaoPlano
+  Trecho --> "1" Passagem : ao chegar ao destino
+  Passagem <|.. Sobrevoo
+  Passagem <|.. Pouso
+}
+
+PlanoDeVoo "*" --> "1" Piloto
+PlanoDeVoo "*" --> "1" Aeronave
+PlanoDeVoo "*" --> "1" Aeroporto : origem
+PlanoDeVoo "*" --> "1" Aeroporto : destino
+Trecho "*" --> "1" Aerovia
+Trecho --> "1" Altitude
+
+package "tempo" {
+  class Intervalo <<value object>> {
+    inicio : LocalDateTime
+    fim : LocalDateTime
+    --
+    contidoEm(outro) : boolean
+    intersecta(outro) : boolean
+  }
+  class Slot <<value object>> {
+    inicio : LocalDateTime {hora cheia}
+    --
+    fim() : LocalDateTime
+    {static} cobrindo(i : Intervalo) : List<Slot>
+  }
+  note bottom of Intervalo : semiaberto [inicio, fim)
+}
+
+package "trajetoria" {
+  class Trajetoria {
+    --
+    {static} calcular(plano, aeronave, aerovias) : Trajetoria
+    chegadaFinal() : Optional<LocalDateTime>
+    reservasNecessarias(planoId) : ReservasPlano
+  }
+  class TrechoCalculado {
+    ordem : int
+    duracaoMinutos : int
+    entradaEsperada : LocalDateTime
+    chegadaCalculada : LocalDateTime
+    usoAerovia : Intervalo
+    permanencia : Optional<Intervalo>
+    --
+    saida() : LocalDateTime
+  }
+  Trajetoria "1" *-- "0..*" TrechoCalculado
+  TrechoCalculado --> Trecho
+  TrechoCalculado --> Aerovia
+}
+Trajetoria ..> PlanoDeVoo : calcula
+Trajetoria ..> Aeronave : velocidade
+
+package "reserva" {
+  class ReservaAltitude <<value object>> {
+    planoId : long
+    aeroviaId : String
+  }
+  class ReservaVaga <<value object>> {
+    planoId : long
+    codigoAeroporto : String
+    numeroVaga : int
+  }
+  class ReservasPlano {
+    altitudes : List<ReservaAltitude>
+    vagas : List<ReservaVaga>
+  }
+  interface ConsultaOcupacao <<port>> {
+    slotsOcupadosAltitude(aerovia, altitude, periodo : Intervalo) : Set<Slot>
+    slotsOcupadosVaga(aeroporto, vaga, periodo : Intervalo) : Set<Slot>
+  }
+  ReservasPlano *-- ReservaAltitude
+  ReservasPlano *-- ReservaVaga
+  ReservaAltitude --> Altitude
+  ReservaAltitude --> Slot
+  ReservaVaga --> Slot
+}
+Trajetoria ..> ReservasPlano : gera
+Slot ..> Intervalo
+
+package "validacao" {
+  class ValidadorPlano {
+    --
+    {static} padrao() : ValidadorPlano
+    validar(ctx : ContextoValidacao) : ResultadoValidacao
+  }
+  interface RegraValidacao <<specification>> {
+    verificar(ctx, resultado)
+  }
+  class ContextoValidacao
+  class ResultadoValidacao {
+    --
+    valido() : boolean
+    violacoes() : List<Violacao>
+  }
+  class Violacao <<value object>> {
+    codigo : String
+    mensagem : String
+    trecho : Integer
+  }
+  class "PercursoNaoVazio\nContinuidadePercurso\nHorariosConsistentes\nPousoFinalObrigatorio\nVagaExistente\nMesmoDia\nRestricoesAeronave\nAutonomia\nDisponibilidadeAltitude\nDisponibilidadeVaga" as Regras
+  ValidadorPlano o-- "1..*" RegraValidacao
+  RegraValidacao <|.. Regras
+  RegraValidacao ..> ContextoValidacao
+  ValidadorPlano ..> ResultadoValidacao
+  ResultadoValidacao *-- "0..*" Violacao
+}
+ContextoValidacao --> PlanoDeVoo
+ContextoValidacao --> Aeronave
+ContextoValidacao --> Trajetoria
+ContextoValidacao --> ConsultaOcupacao
+@enduml

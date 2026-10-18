@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: planosdevoo
+  config:
+    # Variáveis DB_URL/DB_USERNAME/DB_PASSWORD podem vir do ambiente ou de um arquivo .env local (não versionado).
+    import: optional:file:.env[.properties]
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/planosdevoo}
+    username: ${DB_USERNAME:planosdevoo}
+    password: ${DB_PASSWORD:planosdevoo}
+    hikari:
+      maximum-pool-size: 5
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+  flyway:
+    locations: classpath:db/migration
+  mvc:
+    problemdetails:
+      enabled: true
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+server:
+  port: ${PORT:8080}
+
+app:
+  # Data usada nas demonstrações de disponibilidade, conflito e reserva.
+  data-referencia: 2026-12-01
+  carga-inicial:
+    habilitada: true
+  relogio:
+    # Opcional: fixa o "agora" do sistema (ex.: 2026-11-01T00:00:00). Vazio = relógio real.
+    instante-fixo:
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method

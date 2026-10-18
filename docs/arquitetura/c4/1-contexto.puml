@@ -1,0 +1,17 @@
+@startuml 1-contexto
+!pragma layout smetana
+!include <C4/C4_Context>
+LAYOUT_WITH_LEGEND()
+
+title C4 — Nível 1: Contexto do Sistema de Gestão de Planos de Voo
+
+Person(planejador, "Planejador de voo", "Cria planos, define percursos, consulta disponibilidade, valida, aprova, cancela e abandona planos.")
+Person(administrador, "Administrador da malha / frota", "Cadastra aeroportos, aerovias, pilotos e aeronaves (ex.: professor informando novos dados).")
+System_Ext(cliente, "Aplicação cliente / ferramenta HTTP", "Swagger UI, REST Client, curl, Postman. Fora do escopo de implementação.")
+
+System(sistema, "Sistema de Gestão de Planos de Voo", "Backend que valida percursos, horários, restrições de aeronave, autonomia e disponibilidade, e controla as reservas de altitudes em aerovias e vagas em aeroportos.")
+
+Rel(planejador, cliente, "Usa")
+Rel(administrador, cliente, "Usa")
+Rel(cliente, sistema, "Requisições", "HTTPS/JSON (API REST)")
+@enduml

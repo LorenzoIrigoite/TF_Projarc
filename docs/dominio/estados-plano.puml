@@ -1,0 +1,22 @@
+@startuml estados-plano
+!pragma layout smetana
+title Ciclo de vida do Plano de Voo
+skinparam shadowing false
+
+[*] --> EM_EDICAO : criar
+EM_EDICAO --> EM_EDICAO : editar dados / percurso\nvalidar (sem efeitos)\naprovação reprovada (nenhuma reserva)
+EM_EDICAO --> APROVADO : aprovar\n[todas as regras OK e\ntodas as reservas efetivadas]
+EM_EDICAO --> ABANDONADO : abandonar
+APROVADO --> CANCELADO : cancelar\n[partida prevista > agora]\n/ libera reservas
+APROVADO --> APROVADO : partida ocorreu\n(voo executado; não cancela)
+ABANDONADO --> [*]
+CANCELADO --> [*]
+
+note right of APROVADO
+  Somente planos EM_EDICAO
+  podem ser modificados.
+  Aprovados, cancelados e
+  abandonados preservam suas
+  informações e seguem consultáveis.
+end note
+@enduml

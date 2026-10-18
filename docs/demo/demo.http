@@ -1,0 +1,388 @@
+# Roteiro de demonstração — API de Planos de Voo
+#
+# Uso: extensão "REST Client" do VS Code (ou o cliente HTTP do IntelliJ): clique em "Send Request"
+# acima de cada requisição. Execute em ordem, a partir de uma base recém-criada (carga inicial).
+#
+# DATA DE REFERÊNCIA: 2026-12-01. Planos iniciais (IDs em base nova):
+#   1 APROVADO   PR-PAX POA→GRU   R2/30000 08:00, pouso GRU-01 60 min
+#   2 APROVADO   PR-PAS GRU→CWB→FLN R7/32000 10:00 (sobrevoo), R5/32000 10:27, pouso FLN-01 45 min
+#   3 APROVADO   PT-PAR POA→FLN→CWB R1/26000 14:00, pouso FLN-02 30; R4/26000 15:14, pouso CWB-01 120
+#   4 APROVADO   PR-CRG GRU→POA   R3/25000 02:00, pouso POA-01 240 min
+#   5 APROVADO   PR-CAR CWB→GRU   R6/34000 01:00, pouso GRU-02 60 min
+#   6 APROVADO   PR-PAX FLN→POA   R8/29000 18:30, pouso POA-02 600 min (até 04:56 de 02/12)
+#   7 APROVADO   PT-PAR POA→FLN   2026-10-10 09:00 (já executado: não pode ser cancelado)
+#   8 EM_EDICAO  PR-PAS POA→CWB   R1/30000 12:00 (sobrevoo), R4/30000 12:28, pouso CWB-02 60 (válido)
+#   9 ABANDONADO PT-PAR POA→FLN
+#  10 CANCELADO  PR-CRG GRU→POA   (reservas liberadas)
+#
+# Cada requisição traz a linha "# Esperado:" com o resultado previsto.
+
+@base = http://localhost:8080/api
+
+### =====================================================================
+### 1. Consultas da rede, frota e planos
+### =====================================================================
+
+# Esperado: 200 — POA, FLN, CWB, GRU
+GET {{base}}/aeroportos
+
+###
+# Esperado: 200 — R1..R8 (ligações orientadas)
+GET {{base}}/aerovias
+
+###
+# Esperado: 200 — aeronaves das três categorias
+GET {{base}}/aeronaves
+
+###
+# Esperado: 200
+GET {{base}}/pilotos
+
+###
+# Esperado: 200 — 7 planos aprovados
+GET {{base}}/planos?situacao=APROVADO
+
+###
+# Esperado: 200 — trechos com duração, chegada e entrada esperada calculadas
+GET {{base}}/planos/3
+
+### =====================================================================
+### 2. Disponibilidade na data de referência (não reserva nada)
+### =====================================================================
+
+# Esperado: 200 — 30000 ocupada (plano 1) nos slots 08h e 09h; demais altitudes livres
+GET {{base}}/disponibilidade/aerovias/R2/altitudes?inicio=2026-12-01T08:00&fim=2026-12-01T10:00
+
+###
+# Esperado: 200 — FLN-01 ocupada (plano 2) e FLN-02 ocupada no slot 14h (plano 3); 14 vagas livres no período inteiro
+GET {{base}}/disponibilidade/aeroportos/FLN/vagas?inicio=2026-12-01T10:00&fim=2026-12-01T15:00
+
+### =====================================================================
+### 3. Ciclo feliz: validar (sem reservar) e aprovar o plano 8
+### =====================================================================
+
+# Esperado: 200 — valido=true, violacoes=[]
+POST {{base}}/planos/8/validacao
+
+###
+# Esperado: 200 — validação NÃO reserva: altitudes=[] e vagas=[]
+GET {{base}}/planos/8/reservas
+
+###
+# Esperado: 200 — situacao=APROVADO
+POST {{base}}/planos/8/aprovacao
+
+###
+# Esperado: 200 — 2 reservas de altitude (R1 e R4, 30000, slot 12h) e 2 de vaga (CWB-02, 12h e 13h)
+GET {{base}}/planos/8/reservas
+
+###
+# Esperado: 409 OPERACAO_NAO_PERMITIDA — somente planos em edição podem ser modificados
+DELETE {{base}}/planos/8/trechos/2
+
+### =====================================================================
+### 4. Falhas de validação (planos novos em 2026-12-01)
+### =====================================================================
+
+# 4.1 Percurso inconsistente — Esperado: 201
+# @name descontinuo
+POST {{base}}/planos
+Content-Type: application/json
+
+{"pilotoId": 1, "aeronave": "PR-PAS", "origem": "POA", "destino": "GRU", "partida": "2026-12-01T16:00"}
+
+###
+# Esperado: 200 — R6 parte de CWB, mas R1 termina em FLN
+PUT {{base}}/planos/{{descontinuo.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"trechos": [
+  {"aeroviaId": "R1", "altitude": 33000, "entrada": "2026-12-01T16:00", "passagem": "SOBREVOO"},
+  {"aeroviaId": "R6", "altitude": 33000, "entrada": "2026-12-01T16:28", "passagem": "POUSO", "vaga": 10, "permanenciaMinutos": 30}
+]}
+
+###
+# Esperado: 200 — valido=false, PERCURSO_DESCONTINUO no trecho 2
+POST {{base}}/planos/{{descontinuo.response.body.$.id}}/validacao
+
+###
+# 4.2 Horário incompatível com a duração calculada — Esperado: 201
+# @name horario
+POST {{base}}/planos
+Content-Type: application/json
+
+{"pilotoId": 2, "aeronave": "PR-PAS", "origem": "POA", "destino": "CWB", "partida": "2026-12-01T16:00"}
+
+###
+# Esperado: 200 — R1 a 800 km/h dura 28 min: chegada 16:28, mas a entrada em R4 foi informada 16:35
+PUT {{base}}/planos/{{horario.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"trechos": [
+  {"aeroviaId": "R1", "altitude": 34000, "entrada": "2026-12-01T16:00", "passagem": "SOBREVOO"},
+  {"aeroviaId": "R4", "altitude": 34000, "entrada": "2026-12-01T16:35", "passagem": "POUSO", "vaga": 10, "permanenciaMinutos": 30}
+]}
+
+###
+# Esperado: 200 — valido=false, HORARIO_INCOMPATIVEL no trecho 2 (esperada 16:28)
+POST {{base}}/planos/{{horario.response.body.$.id}}/validacao
+
+###
+# 4.3 Restrição da aeronave particular (somente 25/26/27 mil pés) — Esperado: 201
+# @name particular
+POST {{base}}/planos
+Content-Type: application/json
+
+{"pilotoId": 3, "aeronave": "PT-PAR", "origem": "POA", "destino": "FLN", "partida": "2026-12-01T16:00"}
+
+###
+# Esperado: 200
+PUT {{base}}/planos/{{particular.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"trechos": [
+  {"aeroviaId": "R1", "altitude": 30000, "entrada": "2026-12-01T16:00", "passagem": "POUSO", "vaga": 10, "permanenciaMinutos": 30}
+]}
+
+###
+# Esperado: 200 — valido=false, RESTRICAO_AERONAVE
+POST {{base}}/planos/{{particular.response.body.$.id}}/validacao
+
+###
+# 4.4 Restrição da aeronave de carga (somente entre 00:00 e 06:00) — Esperado: 201
+# @name carga
+POST {{base}}/planos
+Content-Type: application/json
+
+{"pilotoId": 4, "aeronave": "PR-CRG", "origem": "GRU", "destino": "POA", "partida": "2026-12-01T07:00"}
+
+###
+# Esperado: 200
+PUT {{base}}/planos/{{carga.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"trechos": [
+  {"aeroviaId": "R3", "altitude": 27000, "entrada": "2026-12-01T07:00", "passagem": "POUSO", "vaga": 10, "permanenciaMinutos": 30}
+]}
+
+###
+# Esperado: 200 — valido=false, RESTRICAO_AERONAVE (uso de 07:00 a 08:10 fora de [00:00, 06:00))
+POST {{base}}/planos/{{carga.response.body.$.id}}/validacao
+
+###
+# 4.5 Autonomia insuficiente: PT-CUR (400 km → 340 km utilizáveis) em R1 (363 km) — Esperado: 201
+# @name autonomia
+POST {{base}}/planos
+Content-Type: application/json
+
+{"pilotoId": 1, "aeronave": "PT-CUR", "origem": "POA", "destino": "FLN", "partida": "2026-12-01T16:00"}
+
+###
+# Esperado: 200
+PUT {{base}}/planos/{{autonomia.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"trechos": [
+  {"aeroviaId": "R1", "altitude": 25000, "entrada": "2026-12-01T16:00", "passagem": "POUSO", "vaga": 11, "permanenciaMinutos": 30}
+]}
+
+###
+# Esperado: 422 PLANO_REPROVADO — AUTONOMIA_EXCEDIDA
+POST {{base}}/planos/{{autonomia.response.body.$.id}}/aprovacao
+
+###
+# Esperado: 200 — aprovação malsucedida não deixa reservas: altitudes=[] e vagas=[]; plano continua EM_EDICAO
+GET {{base}}/planos/{{autonomia.response.body.$.id}}/reservas
+
+###
+# 4.6 Conflito em aerovia: R2/30000 às 08:30 (ocupada pelo plano 1 nos slots 08h e 09h) — Esperado: 201
+# @name conflitoAerovia
+POST {{base}}/planos
+Content-Type: application/json
+
+{"pilotoId": 2, "aeronave": "PR-PAS", "origem": "POA", "destino": "GRU", "partida": "2026-12-01T08:30"}
+
+###
+# Esperado: 200
+PUT {{base}}/planos/{{conflitoAerovia.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"trechos": [
+  {"aeroviaId": "R2", "altitude": 30000, "entrada": "2026-12-01T08:30", "passagem": "POUSO", "vaga": 3, "permanenciaMinutos": 30}
+]}
+
+###
+# Esperado: 200 — valido=false, ALTITUDE_INDISPONIVEL nos slots 08h e 09h
+POST {{base}}/planos/{{conflitoAerovia.response.body.$.id}}/validacao
+
+###
+# 4.7 Vaga indisponível: FLN-01 (ocupada pelo plano 2 de 10:46 a 11:31) — Esperado: 201
+# @name conflitoVaga
+POST {{base}}/planos
+Content-Type: application/json
+
+{"pilotoId": 3, "aeronave": "PR-PAS", "origem": "POA", "destino": "FLN", "partida": "2026-12-01T10:20"}
+
+###
+# Esperado: 200 — chegada calculada 10:48
+PUT {{base}}/planos/{{conflitoVaga.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"trechos": [
+  {"aeroviaId": "R1", "altitude": 30000, "entrada": "2026-12-01T10:20", "passagem": "POUSO", "vaga": 1, "permanenciaMinutos": 30}
+]}
+
+###
+# Esperado: 200 — valido=false, VAGA_INDISPONIVEL (FLN-01 nos slots 10h e 11h)
+POST {{base}}/planos/{{conflitoVaga.response.body.$.id}}/validacao
+
+###
+# Corrigindo: trocar para a vaga FLN-05, livre — Esperado: 200
+PUT {{base}}/planos/{{conflitoVaga.response.body.$.id}}/trechos/1
+Content-Type: application/json
+
+{"aeroviaId": "R1", "altitude": 30000, "entrada": "2026-12-01T10:20", "passagem": "POUSO", "vaga": 5, "permanenciaMinutos": 30}
+
+###
+# Esperado: 200 — valido=true
+POST {{base}}/planos/{{conflitoVaga.response.body.$.id}}/validacao
+
+### =====================================================================
+### 5. A aprovação considera a disponibilidade no momento da operação
+### =====================================================================
+
+# Dois planos disputando R1/31000 às 17:00 — Esperado: 201
+# @name disputaA
+POST {{base}}/planos
+Content-Type: application/json
+
+{"pilotoId": 1, "aeronave": "PR-PAS", "origem": "POA", "destino": "FLN", "partida": "2026-12-01T17:00"}
+
+###
+# Esperado: 200
+PUT {{base}}/planos/{{disputaA.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"trechos": [{"aeroviaId": "R1", "altitude": 31000, "entrada": "2026-12-01T17:00", "passagem": "POUSO", "vaga": 6, "permanenciaMinutos": 30}]}
+
+###
+# Esperado: 201
+# @name disputaB
+POST {{base}}/planos
+Content-Type: application/json
+
+{"pilotoId": 2, "aeronave": "PR-PAX", "origem": "POA", "destino": "FLN", "partida": "2026-12-01T17:00"}
+
+###
+# Esperado: 200
+PUT {{base}}/planos/{{disputaB.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"trechos": [{"aeroviaId": "R1", "altitude": 31000, "entrada": "2026-12-01T17:00", "passagem": "POUSO", "vaga": 7, "permanenciaMinutos": 30}]}
+
+###
+# Esperado: 200 — valido=true (planos em edição não reservam)
+POST {{base}}/planos/{{disputaB.response.body.$.id}}/validacao
+
+###
+# Esperado: 200 — APROVADO (A reserva R1/31000 no slot 17h)
+POST {{base}}/planos/{{disputaA.response.body.$.id}}/aprovacao
+
+###
+# Esperado: 422 PLANO_REPROVADO — ALTITUDE_INDISPONIVEL (a validação anterior de B não reservou nada)
+POST {{base}}/planos/{{disputaB.response.body.$.id}}/aprovacao
+
+### =====================================================================
+### 6. Cancelamento e abandono
+### =====================================================================
+
+# Plano 1 (futuro) — Esperado: 200 — situacao=CANCELADO
+POST {{base}}/planos/1/cancelamento
+
+###
+# Esperado: 200 — reservas liberadas: R2/30000 livre nos slots 08h e 09h
+GET {{base}}/disponibilidade/aerovias/R2/altitudes?inicio=2026-12-01T08:00&fim=2026-12-01T10:00
+
+###
+# Plano 7 (partida em 2026-10-10, já executado) — Esperado: 409 OPERACAO_NAO_PERMITIDA
+POST {{base}}/planos/7/cancelamento
+
+###
+# Abandonar um plano em edição — Esperado: 200 — situacao=ABANDONADO
+POST {{base}}/planos/{{horario.response.body.$.id}}/abandono
+
+###
+# Esperado: 409 — plano abandonado não pode ser alterado
+POST {{base}}/planos/{{horario.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"aeroviaId": "R1", "altitude": 34000, "entrada": "2026-12-01T16:00", "passagem": "SOBREVOO"}
+
+###
+# Esperado: 409 — somente planos em edição podem ser abandonados (o plano 2 está aprovado)
+POST {{base}}/planos/2/abandono
+
+### =====================================================================
+### 7. Planos finalizados permanecem consultáveis
+### =====================================================================
+
+# Esperado: 200 — inclui o plano 1 e o plano 10
+GET {{base}}/planos?situacao=CANCELADO
+
+###
+# Esperado: 200 — inclui o plano 9 e o recém-abandonado
+GET {{base}}/planos?situacao=ABANDONADO
+
+###
+# Esperado: 200 — plano cancelado preserva percurso e horários; reservas vazias
+GET {{base}}/planos/1
+
+### =====================================================================
+### 8. Erros de entrada e cadastros
+### =====================================================================
+
+# Esperado: 400 DADOS_INVALIDOS — altitude fora do incremento de 1000 pés
+POST {{base}}/planos/{{disputaB.response.body.$.id}}/trechos
+Content-Type: application/json
+
+{"aeroviaId": "R1", "altitude": 25500, "entrada": "2026-12-01T17:00", "passagem": "SOBREVOO"}
+
+###
+# Esperado: 404 RECURSO_NAO_ENCONTRADO
+GET {{base}}/planos/99999
+
+###
+# Esperado: 409 RECURSO_DUPLICADO — aerovias cadastradas não podem ser substituídas
+POST {{base}}/aerovias
+Content-Type: application/json
+
+{"id": "R1", "origem": "POA", "destino": "GRU", "distanciaKm": 865}
+
+###
+# Novo aeroporto — Esperado: 201
+POST {{base}}/aeroportos
+Content-Type: application/json
+
+{"codigo": "BSB", "nome": "Aeroporto Internacional de Brasília", "quantidadeVagas": 30}
+
+###
+# Nova aerovia — Esperado: 201
+POST {{base}}/aerovias
+Content-Type: application/json
+
+{"id": "R9", "origem": "GRU", "destino": "BSB", "distanciaKm": 870}
+
+###
+# Novo piloto — Esperado: 201
+POST {{base}}/pilotos
+Content-Type: application/json
+
+{"nome": "Helena Prado"}
+
+###
+# Nova aeronave de carga — Esperado: 201
+POST {{base}}/aeronaves
+Content-Type: application/json
+
+{"categoria": "COMERCIAL_CARGA", "prefixo": "PR-NEW", "velocidadeCruzeiroKmh": 700, "autonomiaKm": 2200,
+ "companhiaAerea": "Carga Nova", "capacidadeToneladas": 15}

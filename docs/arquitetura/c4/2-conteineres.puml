@@ -1,0 +1,19 @@
+@startuml 2-conteineres
+!pragma layout smetana
+!include <C4/C4_Container>
+LAYOUT_WITH_LEGEND()
+
+title C4 — Nível 2: Contêineres
+
+Person(usuario, "Planejador / Administrador", "Opera planos de voo e cadastros")
+System_Ext(cliente, "Cliente HTTP", "Swagger UI, REST Client, curl")
+
+System_Boundary(sistema, "Sistema de Gestão de Planos de Voo") {
+  Container(api, "API de Planos de Voo", "Java 21, Spring Boot 3.5 (Web MVC, Data JPA, Validation), springdoc-openapi", "Expõe a API REST e a documentação OpenAPI/Swagger UI; contém o domínio (regras, trajetória, validação) e os casos de uso transacionais; aplica migrações Flyway e a carga inicial.")
+  ContainerDb(db, "Banco de dados", "PostgreSQL 15+ (Supabase gerenciado ou docker-compose local)", "Rede aérea, pilotos, aeronaves, planos, trechos e reservas por slot. Restrições UNIQUE garantem que um recurso não seja reservado duas vezes no mesmo slot.")
+}
+
+Rel(usuario, cliente, "Usa")
+Rel(cliente, api, "Chama", "HTTPS/JSON, REST; erros RFC 7807")
+Rel(api, db, "Lê e grava (transações ACID, SELECT ... FOR UPDATE)", "JDBC/TLS — Hibernate, HikariCP; esquema versionado por Flyway")
+@enduml
