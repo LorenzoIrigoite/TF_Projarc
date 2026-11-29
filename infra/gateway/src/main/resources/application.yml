@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+          routes:
+            - id: gestao-planos
+              uri: lb://gestao-planos
+              predicates:
+                - Path=/gestao/**
+              filters:
+                - StripPrefix=1
+            - id: cadastro-rede
+              uri: lb://cadastro-rede
+              predicates:
+                - Path=/cadastro/**
+              filters:
+                - StripPrefix=1
+            - id: registro-aprovacoes
+              uri: lb://registro-aprovacoes
+              predicates:
+                - Path=/registro/**
+              filters:
+                - StripPrefix=1
+
+server:
+  port: 8080
+
+eureka:
+  instance:
+    prefer-ip-address: true
+  client:
+    service-url:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}

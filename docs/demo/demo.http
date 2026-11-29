@@ -16,19 +16,104 @@
 #  10 CANCELADO  PR-CRG GRU→POA   (reservas liberadas)
 #
 # Cada requisição traz a linha "# Esperado:" com o resultado previsto.
+#
+# Entrada da demonstração (enunciado PT2): Gateway em 8080 (StripPrefix=1).
+#   /gestao/**    → lb://gestao-planos
+#   /cadastro/**  → lb://cadastro-rede
+#   /registro/**  → lb://registro-aprovacoes
+# Acesso direto (8081/8082/8083) só para debug. Destino fora do Eureka → Gateway 503.
+#
+# Sequência: docker compose (Postgres+Rabbit) → Eureka 8761 → Gateway 8080
+#            → cadastro 8082 (antes da carga da gestão se HTTP ligado) → gestão 8081 → registro 8083.
+# RabbitMQ (5672) é necessário para drenar a outbox; sem ele a aprovação local ocorre, o histórico atrasado.
+#
+# Checklist enunciado §7 (comentários + amostras; smoke ao vivo não faz parte deste arquivo):
+#  1. Limites: gestão=planos/reservas/frota; cadastro=malha; registro=histórico. Ver docs/pt2/diagnostico-etapa-1.md
+#  2. Gateway + Eureka (dashboard http://localhost:8761) — GET abaixo via 8080
+#  3. Inclusão/consulta no cadastro (cliente HTTP independente) — seção 0.A
+#  4. Plano com malha HTTP; cadastro parado → 503 CADASTRO_INDISPONIVEL na gestão — seção 0.B
+#  5. Aprovar → reservas locais + GET /registro/api/aprovacoes — seções 3 e 0.C
+#  6. Validação e aprovação malsucedida NÃO geram registro — seções 3 (validação) e 4.5
+#  7. Parar registro, aprovar, retomar: fila drenada depois — observação + GET registro
+#  8. Broker/produtor fora: outbox PENDENTE/ERRO; aprovação local ok — docs/pt2/recuperacao-publicacao.md
+#  9. Restart/reentrega: eventId estável carga-inicial-aprovacao-{id}; UNIQUE no registro
+# 10. Cancelar plano futuro: libera reservas; GET registro do mesmo plano permanece — seção 6 + 0.C
+# 11. Reiniciar apps: dados nos três Postgres sobrevivem
+#
+# Para debug sem Gateway, troque @base para {{directGestao}}.
 
-@base = http://localhost:8080/api
+@gestaoGw = http://localhost:8080/gestao/api
+@cadastroGw = http://localhost:8080/cadastro/api
+@registroGw = http://localhost:8080/registro/api
+@directGestao = http://localhost:8081/api
+@directCadastro = http://localhost:8082/api
+@directRegistro = http://localhost:8083/api
+@base = {{gestaoGw}}
+@cadastro = {{cadastroGw}}
+@registro = {{registroGw}}
 
 ### =====================================================================
-### 1. Consultas da rede, frota e planos
+### 0. PT2 — cadastro, registro e falha de malha (Gateway)
 ### =====================================================================
 
+# --- §7.3 Inclusão e consulta no cadastro (cliente HTTP independente) ---
 # Esperado: 200 — POA, FLN, CWB, GRU
-GET {{base}}/aeroportos
+GET {{cadastro}}/aeroportos
+
+###
+# Esperado: 200 — R1..R8
+GET {{cadastro}}/aerovias
+
+###
+# Esperado: 200 — vagas cadastradas (existência, não ocupação)
+GET {{cadastro}}/aeroportos/POA/vagas
+
+###
+# Esperado: 201
+POST {{cadastro}}/aeroportos
+Content-Type: application/json
+
+{"codigo": "BSB", "nome": "Aeroporto Internacional de Brasília", "quantidadeVagas": 30}
+
+###
+# Esperado: 201
+POST {{cadastro}}/aerovias
+Content-Type: application/json
+
+{"id": "R9", "origem": "GRU", "destino": "BSB", "distanciaKm": 870}
+
+###
+# Esperado: 409 RECURSO_DUPLICADO — identificador já cadastrado não substitui
+POST {{cadastro}}/aerovias
+Content-Type: application/json
+
+{"id": "R1", "origem": "POA", "destino": "GRU", "distanciaKm": 865}
+
+###
+# --- §7.5 / §7.9 / §7.11 Histórico no registro (após carga + Rabbit drenado) ---
+# Esperado: 200 — inclui eventId carga-inicial-aprovacao-1 .. (planos aprovados da seed)
+# Restart da gestão/registro não duplica (UNIQUE event_id).
+GET {{registro}}/aprovacoes
+
+###
+# Esperado: 200 — cópia da aprovação do plano 1 (permanece após cancelamento na gestão)
+GET {{registro}}/aprovacoes/plano/1
+
+###
+# --- §7.4 Cadastro indisponível (observação): pare cadastro-rede e rode a validação abaixo.
+# Esperado com cadastro no ar: 200 valido=true (plano 8). Com cadastro parado: 503 CADASTRO_INDISPONIVEL.
+# GET Gateway /cadastro/api/aeroportos com cadastro parado: 503 (lb sem instância). ---
+
+### =====================================================================
+### 1. Consultas da frota e planos (gestão) e malha (cadastro)
+### =====================================================================
+
+# Esperado: 200 — POA, FLN, CWB, GRU (malha não vive mais na gestão)
+GET {{cadastro}}/aeroportos
 
 ###
 # Esperado: 200 — R1..R8 (ligações orientadas)
-GET {{base}}/aerovias
+GET {{cadastro}}/aerovias
 
 ###
 # Esperado: 200 — aeronaves das três categorias
@@ -61,7 +146,7 @@ GET {{base}}/disponibilidade/aeroportos/FLN/vagas?inicio=2026-12-01T10:00&fim=20
 ### 3. Ciclo feliz: validar (sem reservar) e aprovar o plano 8
 ### =====================================================================
 
-# Esperado: 200 — valido=true, violacoes=[]
+# Esperado: 200 — valido=true, violacoes=[]  (§7.4 malha via HTTP; §7.6 validação NÃO registra aprovação)
 POST {{base}}/planos/8/validacao
 
 ###
@@ -69,12 +154,16 @@ POST {{base}}/planos/8/validacao
 GET {{base}}/planos/8/reservas
 
 ###
-# Esperado: 200 — situacao=APROVADO
+# Esperado: 200 — situacao=APROVADO  (§7.5 reservas locais; em seguida GET registro)
 POST {{base}}/planos/8/aprovacao
 
 ###
 # Esperado: 200 — 2 reservas de altitude (R1 e R4, 30000, slot 12h) e 2 de vaga (CWB-02, 12h e 13h)
 GET {{base}}/planos/8/reservas
+
+###
+# Esperado: 200 — payload com planoId 8 (atraso eventual se Rabbit/registro ainda subindo)
+GET {{registro}}/aprovacoes/plano/8
 
 ###
 # Esperado: 409 OPERACAO_NAO_PERMITIDA — somente planos em edição podem ser modificados
@@ -187,12 +276,16 @@ Content-Type: application/json
 ]}
 
 ###
-# Esperado: 422 PLANO_REPROVADO — AUTONOMIA_EXCEDIDA
+# Esperado: 422 PLANO_REPROVADO — AUTONOMIA_EXCEDIDA  (§7.6: sem linha no registro para este plano)
 POST {{base}}/planos/{{autonomia.response.body.$.id}}/aprovacao
 
 ###
 # Esperado: 200 — aprovação malsucedida não deixa reservas: altitudes=[] e vagas=[]; plano continua EM_EDICAO
 GET {{base}}/planos/{{autonomia.response.body.$.id}}/reservas
+
+###
+# Esperado: 200 — array vazio (sem registro remoto da reprovação)
+GET {{registro}}/aprovacoes/plano/{{autonomia.response.body.$.id}}
 
 ###
 # 4.6 Conflito em aerovia: R2/30000 às 08:30 (ocupada pelo plano 1 nos slots 08h e 09h) — Esperado: 201
@@ -296,12 +389,16 @@ POST {{base}}/planos/{{disputaB.response.body.$.id}}/aprovacao
 ### 6. Cancelamento e abandono
 ### =====================================================================
 
-# Plano 1 (futuro) — Esperado: 200 — situacao=CANCELADO
+# Plano 1 (futuro) — Esperado: 200 — situacao=CANCELADO  (§7.10 libera reservas; histórico remoto permanece)
 POST {{base}}/planos/1/cancelamento
 
 ###
 # Esperado: 200 — reservas liberadas: R2/30000 livre nos slots 08h e 09h
 GET {{base}}/disponibilidade/aerovias/R2/altitudes?inicio=2026-12-01T08:00&fim=2026-12-01T10:00
+
+###
+# Esperado: 200 — registro da aprovação do plano 1 ainda existe (cancelamento não gera nem apaga mensagem)
+GET {{registro}}/aprovacoes/plano/1
 
 ###
 # Plano 7 (partida em 2026-10-10, já executado) — Esperado: 409 OPERACAO_NAO_PERMITIDA
@@ -352,25 +449,12 @@ Content-Type: application/json
 GET {{base}}/planos/99999
 
 ###
+# Inclusão de malha: seção 0.A (Gateway /cadastro). Se 0.A já rodou, POST BSB/R9 → 409.
 # Esperado: 409 RECURSO_DUPLICADO — aerovias cadastradas não podem ser substituídas
-POST {{base}}/aerovias
+POST {{cadastro}}/aerovias
 Content-Type: application/json
 
 {"id": "R1", "origem": "POA", "destino": "GRU", "distanciaKm": 865}
-
-###
-# Novo aeroporto — Esperado: 201
-POST {{base}}/aeroportos
-Content-Type: application/json
-
-{"codigo": "BSB", "nome": "Aeroporto Internacional de Brasília", "quantidadeVagas": 30}
-
-###
-# Nova aerovia — Esperado: 201
-POST {{base}}/aerovias
-Content-Type: application/json
-
-{"id": "R9", "origem": "GRU", "destino": "BSB", "distanciaKm": 870}
 
 ###
 # Novo piloto — Esperado: 201

@@ -3,15 +3,15 @@
 !include <C4/C4_Context>
 LAYOUT_WITH_LEGEND()
 
-title C4 — Nível 1: Contexto do Sistema de Gestão de Planos de Voo
+title C4 — Nível 1: Contexto (PT2)
 
 Person(planejador, "Planejador de voo", "Cria planos, define percursos, consulta disponibilidade, valida, aprova, cancela e abandona planos.")
-Person(administrador, "Administrador da malha / frota", "Cadastra aeroportos, aerovias, pilotos e aeronaves (ex.: professor informando novos dados).")
+Person(administrador, "Administrador da malha / frota", "Cadastra aeroportos e aerovias no cadastro; pilotos e aeronaves na gestão.")
 System_Ext(cliente, "Aplicação cliente / ferramenta HTTP", "Swagger UI, REST Client, curl, Postman. Fora do escopo de implementação.")
 
-System(sistema, "Sistema de Gestão de Planos de Voo", "Backend que valida percursos, horários, restrições de aeronave, autonomia e disponibilidade, e controla as reservas de altitudes em aerovias e vagas em aeroportos.")
+System(sistema, "Sistema de Planos de Voo", "Backend em três serviços (gestão, cadastro, registro) + Eureka + Gateway + RabbitMQ. Valida percursos e reservas na gestão; malha no cadastro; histórico de aprovações no registro.")
 
 Rel(planejador, cliente, "Usa")
 Rel(administrador, cliente, "Usa")
-Rel(cliente, sistema, "Requisições", "HTTPS/JSON (API REST)")
+Rel(cliente, sistema, "Requisições pelo Gateway", "HTTP/JSON (API REST)")
 @enduml

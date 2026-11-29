@@ -2,6 +2,7 @@
 
 Cada decisão segue o formato **Contexto → Decisão → Alternativas consideradas → Justificativa**.
 Os diagramas C4 estão em [c4/](c4/), e o modelo de domínio em [../dominio/](../dominio/).
+A Parte 2 (microsserviços) está resumida na seção **PT2** abaixo; os artefatos detalhados ficam em [../pt2/](../pt2/).
 
 ---
 
@@ -265,6 +266,34 @@ uma consulta por slot ou por plano tornaria lentas a aprovação e a listagem.
 **Alternativas.** Cache de segundo nível: mais complexidade e risco de servir dados desatualizados.
 
 **Justificativa.** O custo deixa de crescer com o tamanho da permanência ou com o número de planos.
+
+## PT2. Microsserviços (Parte 2)
+
+**Contexto.** O enunciado da Parte 2 pede três serviços de negócio, Eureka, Gateway, RabbitMQ, bancos de
+propriedade separada, HTTP síncrono para a malha e publicação assíncrona das aprovações, sem 2PC e sem frontend.
+
+**Decisão (limites).**
+- `gestao-planos`: planos, reservas, frota, outbox; não persiste o cadastro mestre de aeroportos/aerovias.
+- `cadastro-rede`: aeroportos, vagas cadastradas e aerovias; sem ocupação.
+- `registro-aprovacoes`: histórico das aprovações efetivadas; escrita só via fila.
+- Cliente externo só pelo Gateway (`8080`). Eureka (`8761`) só para descoberta.
+
+**Integração e transações.** Aprovação na gestão permanece atômica localmente (plano + reservas + outbox).
+HTTP para o cadastro é síncrono (`lb://cadastro-rede`). Envio AMQP e persistência no registro são eventuais.
+Cancelamento não publica nem apaga o histórico remoto. `criadorId` = `pilotoId`.
+
+**Documentos PT2** (não repetir o contrato aqui):
+
+| Arquivo | Papel |
+|---|---|
+| [diagnostico-etapa-1.md](../pt2/diagnostico-etapa-1.md) | Acoplamentos e portas |
+| [contrato-cadastro.md](../pt2/contrato-cadastro.md) | HTTP do cadastro |
+| [migracao-referencias-rede.md](../pt2/migracao-referencias-rede.md) | FKs/tabelas de malha na gestão |
+| [contrato-mensagem-aprovacao.md](../pt2/contrato-mensagem-aprovacao.md) | Payload AMQP |
+| [recuperacao-publicacao.md](../pt2/recuperacao-publicacao.md) | Outbox e falha do broker |
+| [contrato-registro.md](../pt2/contrato-registro.md) | HTTP e idempotência do registro |
+
+C4 atualizado em [c4/](c4/). Sequência de subida e portas no [README](../../README.md).
 
 ## D15. Fora do escopo (decisão consciente)
 

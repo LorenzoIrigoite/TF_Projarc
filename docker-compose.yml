@@ -1,17 +1,24 @@
-# Alternativa local ao Supabase: PostgreSQL 16.
-# Uso: docker compose up -d  (a aplicação usa os valores padrão de application.yml)
+# PostgreSQL 16 + RabbitMQ 3.13 (PT2 local).
+# Uso: docker compose up -d
+# Gestão (servicos/gestao) usa por padrão jdbc:postgresql://localhost:5432/gestao
 services:
   postgres:
     image: postgres:16
     container_name: planosdevoo-db
     environment:
-      POSTGRES_DB: planosdevoo
       POSTGRES_USER: planosdevoo
       POSTGRES_PASSWORD: planosdevoo
     ports:
       - "5432:5432"
     volumes:
       - planosdevoo-data:/var/lib/postgresql/data
+      - ./docker/postgres/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: planosdevoo-rabbit
+    ports:
+      - "5672:5672"
+      - "15672:15672"
 
 volumes:
   planosdevoo-data:

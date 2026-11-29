@@ -3,17 +3,36 @@
 !include <C4/C4_Container>
 LAYOUT_WITH_LEGEND()
 
-title C4 — Nível 2: Contêineres
+title C4 — Nível 2: Contêineres (PT2)
 
-Person(usuario, "Planejador / Administrador", "Opera planos de voo e cadastros")
+Person(usuario, "Planejador / Administrador", "Opera planos, malha e consultas")
 System_Ext(cliente, "Cliente HTTP", "Swagger UI, REST Client, curl")
 
-System_Boundary(sistema, "Sistema de Gestão de Planos de Voo") {
-  Container(api, "API de Planos de Voo", "Java 21, Spring Boot 3.5 (Web MVC, Data JPA, Validation), springdoc-openapi", "Expõe a API REST e a documentação OpenAPI/Swagger UI; contém o domínio (regras, trajetória, validação) e os casos de uso transacionais; aplica migrações Flyway e a carga inicial.")
-  ContainerDb(db, "Banco de dados", "PostgreSQL 15+ (Supabase gerenciado ou docker-compose local)", "Rede aérea, pilotos, aeronaves, planos, trechos e reservas por slot. Restrições UNIQUE garantem que um recurso não seja reservado duas vezes no mesmo slot.")
+System_Boundary(sistema, "Sistema de Planos de Voo") {
+  Container(gateway, "API Gateway", "Java 21, Spring Cloud Gateway, porta 8080", "Única entrada HTTP da demo. Rotas /gestao/**, /cadastro/**, /registro/** (StripPrefix=1) para lb:// pelo Eureka.")
+  Container(eureka, "Eureka", "Netflix Eureka, porta 8761", "Catálogo de instâncias. Não transporta tráfego de negócio nem mensagens de aprovação.")
+  Container(gestao, "gestao-planos", "Java 21, Spring Boot 3.5, porta 8081", "Planos, reservas, frota, carga inicial, outbox. Consulta malha por HTTP. Publica aprovação efetivada.")
+  Container(cadastro, "cadastro-rede", "Java 21, Spring Boot 3.5, porta 8082", "Aeroportos, vagas cadastradas e aerovias. Carga POA…R8 via Flyway.")
+  Container(registro, "registro-aprovacoes", "Java 21, Spring Boot 3.5, porta 8083", "Consome aprovações e persiste histórico. GET /api/aprovacoes. Idempotente por eventId.")
+  ContainerDb(dbGestao, "PostgreSQL gestao", "Postgres 16", "Planos, trechos, reservas, frota, outbox. Sem cadastro mestre de malha.")
+  ContainerDb(dbCadastro, "PostgreSQL cadastro", "Postgres 16", "Aeroportos e aerovias. Sem ocupação.")
+  ContainerDb(dbRegistro, "PostgreSQL registro", "Postgres 16", "aprovacao_registrada (event_id UNIQUE).")
+  Container(rabbit, "RabbitMQ", "AMQP 0.9.1, porta 5672 (UI 15672)", "Exchange aprovacoes.exchange, fila aprovacoes, routing key aprovacao.efetivada. Mensagens persistentes.")
 }
 
 Rel(usuario, cliente, "Usa")
-Rel(cliente, api, "Chama", "HTTPS/JSON, REST; erros RFC 7807")
-Rel(api, db, "Lê e grava (transações ACID, SELECT ... FOR UPDATE)", "JDBC/TLS — Hibernate, HikariCP; esquema versionado por Flyway")
+Rel(cliente, gateway, "HTTP/JSON", "localhost:8080")
+Rel(gateway, eureka, "Descobre instâncias", "Eureka client")
+Rel(gestao, eureka, "Registra / consulta", "eureka-server")
+Rel(cadastro, eureka, "Registra", "eureka-server")
+Rel(registro, eureka, "Registra", "eureka-server")
+Rel(gateway, gestao, "Encaminha /gestao/**", "lb://gestao-planos")
+Rel(gateway, cadastro, "Encaminha /cadastro/**", "lb://cadastro-rede")
+Rel(gateway, registro, "Encaminha /registro/**", "lb://registro-aprovacoes")
+Rel(gestao, cadastro, "Consulta malha (síncrono)", "HTTP RestClient + LoadBalancer, http://cadastro-rede")
+Rel(gestao, rabbit, "Publica aprovação efetivada (assíncrono)", "outbox → AMQP, após TX local")
+Rel(registro, rabbit, "Consome aprovação efetivada", "fila aprovacoes")
+Rel(gestao, dbGestao, "JDBC / Flyway", "transação da aprovação + outbox")
+Rel(cadastro, dbCadastro, "JDBC / Flyway", "")
+Rel(registro, dbRegistro, "JDBC / Flyway", "")
 @enduml

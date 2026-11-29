@@ -17,57 +17,52 @@ de **altitudes em aerovias** e de **vagas em aeroportos** em slots de uma hora.
 |---|---|
 | [docs/dominio/](docs/dominio/README.md) | Modelo de domínio em **UML** (classes e estados) e notas de modelagem |
 | [docs/arquitetura/c4/](docs/arquitetura/c4/) | Diagramas **C4**: [contexto](docs/arquitetura/c4/1-contexto.svg), [contêineres](docs/arquitetura/c4/2-conteineres.svg), [componentes](docs/arquitetura/c4/3-componentes.svg) |
-| [docs/arquitetura/decisoes.md](docs/arquitetura/decisoes.md) | Decisões de projeto e arquitetura (alternativas e justificativas) |
-| [docs/demo/demo.http](docs/demo/demo.http) | Roteiro de demonstração com todos os cenários do enunciado |
-| `http://localhost:8080/swagger-ui.html` | Documentação **OpenAPI** interativa (com a aplicação rodando) |
+| [docs/arquitetura/decisoes.md](docs/arquitetura/decisoes.md) | Decisões de projeto (PT1) e seção **PT2** apontando para `docs/pt2/` |
+| [docs/pt2/](docs/pt2/) | Contratos, diagnóstico, migração da malha e recuperação da publicação |
+| [docs/demo/demo.http](docs/demo/demo.http) | Roteiro de demonstração (entrada pelo **Gateway** em `8080`) |
+| Swagger (direto) | Gestão `8081`, cadastro `8082`, registro `8083` — `/swagger-ui.html` |
 
 ## Arquitetura em resumo
 
-A arquitetura é **hexagonal (Ports & Adapters)**, num monólito Spring Boot com PostgreSQL:
+Parte 2: três serviços de negócio + Eureka + Gateway + RabbitMQ. O cliente HTTP da demonstração entra só pelo
+Gateway. A **gestão** (`gestao-planos`) permanece hexagonal:
 
 ```
 adapters.in.web / adapters.in.carga  ──▶  application (casos de uso, portas, transações)  ──▶  domain (Java puro)
-adapters.out.persistence ── implementa ──▶ application.port.out
+adapters.out.persistence / messaging / http ── implementa ──▶ application.port.out
 ```
 
-- **`domain`**: regras sem dependência de framework.
-  - Agregado `PlanoDeVoo`.
-  - Categorias de `Aeronave` com `RestricaoOperacao` (Strategy).
-  - `Trajetoria`, para calcular horários e reservas.
-  - `ValidadorPlano`, com 10 regras independentes que acumulam violações.
-  - `Intervalo` e `Slot`.
-- **`application`**: serviços com as transações.
-  - A aprovação revalida e grava **todas** as reservas, ou nenhuma.
-  - O cancelamento libera as reservas.
-- **`adapters`**:
-  - REST com erros RFC 7807 e OpenAPI;
-  - persistência JPA separada do domínio;
-  - Flyway;
-  - carga inicial.
-- **Consistência:** cada aprovação é uma transação única. Restrições `UNIQUE` no banco impedem que uma mesma
-  altitude, aerovia ou vaga seja reservada duas vezes no mesmo slot, mesmo com aprovações concorrentes.
+- **Gestão** (`servicos/gestao`, porta `8081`): planos, reservas, frota, outbox de aprovação. Consulta a malha
+  por HTTP (`lb://cadastro-rede`) quando `app.cadastro.http.enabled=true` (padrão).
+- **Cadastro** (`servicos/cadastro`, porta `8082`): aeroportos, vagas cadastradas e aerovias.
+- **Registro** (`servicos/registro`, porta `8083`): histórico das aprovações efetivadas (consumo RabbitMQ).
+- **Eureka** (`infra/eureka`, `8761`) e **Gateway** (`infra/gateway`, `8080`): descoberta e rotas
+  `/gestao/**`, `/cadastro/**`, `/registro/**` (`StripPrefix=1`, `lb://` pelo nome Eureka).
+- **Consistência local:** cada aprovação na gestão é uma transação única (plano + reservas + linha de outbox).
+  O envio ao RabbitMQ e a gravação no registro são **eventuais**. Cancelamento não apaga o histórico remoto.
+
+Contratos e recuperação: [docs/pt2/](docs/pt2/).
 
 ## Estrutura
 
 ```
-src/main/java/br/com/planosdevoo/
-  domain/        rede, frota, plano, tempo, trajetoria, reserva, validacao (+ regras)
-  application/   port/out (repositórios), service (casos de uso), exceções
-  adapters/in/   web (controllers, dto, ApiExceptionHandler), carga (CargaInicialPlanos)
-  adapters/out/  persistence (entidades JPA, repositórios Spring Data, adaptadores)
-  config/        Clock, ValidadorPlano, OpenAPI
-src/main/resources/
-  application.yml
-  db/migration/  V1__esquema.sql, V2__rede_frota_inicial.sql, V3__sequencias_reservas.sql
-docs/            UML, C4, decisões, roteiro de demonstração
-docker-compose.yml  PostgreSQL local (alternativa ao Supabase)
+servicos/gestao/     gestao-planos (8081) — planos, reservas, frota, outbox
+servicos/cadastro/   cadastro-rede (8082) — aeroportos e aerovias
+servicos/registro/   registro-aprovacoes (8083) — histórico de aprovações
+infra/eureka/        eureka-server (8761)
+infra/gateway/       api-gateway (8080)
+docs/pt2/            diagnóstico, contratos HTTP/mensagem, migração, recovery
+docs/demo/demo.http  roteiro §7 via Gateway
+docs/arquitetura/    C4 e decisões
+docker-compose.yml   PostgreSQL (bases gestao, cadastro, registro) + RabbitMQ
 ```
 
 ## Pré-requisitos
 
-- **JDK 21**. O Maven não precisa ser instalado, porque o projeto usa o wrapper `mvnw`.
-  No Windows: `winget install EclipseAdoptium.Temurin.21.JDK`.
-- Um **PostgreSQL**: o Supabase da equipe (opção A) **ou** um local via Docker (opção B).
+- **JDK 21**. O Maven não precisa ser instalado: use o wrapper (`mvnw` / `mvnw.cmd`) em cada módulo
+  (`servicos/gestao`, `servicos/cadastro`, `servicos/registro`, `infra/eureka`, `infra/gateway`). No Windows:
+  `winget install EclipseAdoptium.Temurin.21.JDK`.
+- **PostgreSQL** (Supabase da equipe ou Docker) e **RabbitMQ** (Docker, necessário para drenar a outbox).
 
 ## 1. Preparar o banco
 
@@ -107,8 +102,11 @@ export DB_USERNAME="postgres.<ref-do-projeto>" DB_PASSWORD="<senha>"
 docker compose up -d
 ```
 
-Sem variáveis definidas, a aplicação usa `jdbc:postgresql://localhost:5432/planosdevoo`, com usuário e senha
-`planosdevoo`, que é exatamente o banco do `docker-compose.yml`.
+Sem variáveis definidas, cada serviço usa o banco local homônimo (`gestao`, `cadastro`, `registro`) em
+`localhost:5432`, usuário e senha `planosdevoo`. O `docker-compose.yml` cria as três bases no mesmo Postgres
+e sobe o RabbitMQ (`5672`, management `15672`). **RabbitMQ é necessário** para o worker da outbox da gestão
+publicar (`app.rabbit.enabled=true` e `app.outbox.worker.enabled=true` por padrão). Sem o broker, a aprovação
+local continua, mas as linhas da outbox ficam `PENDENTE`/`ERRO` até o broker voltar.
 
 ### Recriar os dados iniciais
 
@@ -122,49 +120,100 @@ Depois, reinicie a aplicação.
 
 ## 2. Compilar e testar
 
+Cada módulo tem o próprio wrapper Maven. A gestão cobre domínio e integração (H2 + Flyway); cadastro e registro
+têm testes de API/idempotência. Nenhum desses testes exige Postgres ou Rabbit externos.
+
 ```bash
-./mvnw clean verify        # Windows: .\mvnw.cmd clean verify
+cd servicos/gestao && ./mvnw clean verify     # Windows: .\mvnw.cmd clean verify
+cd servicos/cadastro && ./mvnw clean verify
+cd servicos/registro && ./mvnw clean verify
 ```
 
-São **98 testes** e nenhum precisa de banco externo:
+## 3. Executar (sequência completa)
 
-- testes de **domínio** (slots, trajetória, restrições e cada regra de validação);
-- testes de **integração** com H2 em modo PostgreSQL, rodando as mesmas migrações Flyway: persistência, casos de uso,
-  atomicidade da aprovação, cancelamento, API REST via MockMvc, carga inicial e número de consultas SQL.
+Ordem do plano: **docker compose → Eureka → Gateway → gestão → cadastro → registro**.
 
-## 3. Executar
+Com `app.cadastro.http.enabled=true` (padrão), a **carga inicial da gestão** consulta a malha no cadastro.
+O cadastro precisa estar no ar **antes** dessa carga; senão a aprovação dos planos iniciais falha com
+`503 CADASTRO_INDISPONIVEL`. Na prática, suba o cadastro **antes** da gestão.
+
+RabbitMQ (compose) precisa estar no ar para o worker da outbox drenar `PENDENTE` até `PUBLICADO` e o
+registro gravar o histórico.
 
 ```bash
+# 0. Postgres (bases gestao, cadastro, registro) + RabbitMQ
+docker compose up -d
+
+# 1. Eureka
+cd infra/eureka
 ./mvnw spring-boot:run     # Windows: .\mvnw.cmd spring-boot:run
+
+# 2. Gateway
+cd infra/gateway
+./mvnw spring-boot:run
+
+# 3. Cadastro da rede (antes da carga da gestão, se HTTP estiver ligado)
+cd servicos/cadastro
+./mvnw spring-boot:run
+
+# 4. Gestão de planos
+cd servicos/gestao
+./mvnw spring-boot:run
+
+# 5. Registro de aprovações
+cd servicos/registro
+./mvnw spring-boot:run
 ```
 
-Também é possível gerar o JAR e executá-lo:
+Também é possível gerar o JAR de cada módulo (`./mvnw -DskipTests package`) e executá-lo com `java -jar`.
 
-```bash
-./mvnw -DskipTests package && java -jar target/planosdevoo-1.0.0.jar
-```
+| O quê | Porta | URL |
+|---|---|---|
+| PostgreSQL | `5432` | bases `gestao`, `cadastro`, `registro` |
+| RabbitMQ AMQP | `5672` | publicação da outbox / consumo do registro |
+| RabbitMQ management | `15672` | `http://localhost:15672` (guest/guest) |
+| Eureka (`eureka-server`) | `8761` | `http://localhost:8761` |
+| Gateway (`api-gateway`) | `8080` | entrada da demo |
+| Gestão (`gestao-planos`) | `8081` | direto só para debug: `http://localhost:8081/api` |
+| Cadastro (`cadastro-rede`) | `8082` | `http://localhost:8082/api` |
+| Registro (`registro-aprovacoes`) | `8083` | `http://localhost:8083/api` |
 
-| O quê | Onde |
+Rotas do Gateway (`StripPrefix=1`):
+
+| Prefixo | Destino Eureka |
 |---|---|
-| API | `http://localhost:8080/api` |
-| Swagger UI | `http://localhost:8080/swagger-ui.html` |
-| OpenAPI (JSON) | `http://localhost:8080/v3/api-docs` |
+| `/gestao/**` | `lb://gestao-planos` → `http://localhost:8080/gestao/api/...` |
+| `/cadastro/**` | `lb://cadastro-rede` → `http://localhost:8080/cadastro/api/...` |
+| `/registro/**` | `lb://registro-aprovacoes` → `http://localhost:8080/registro/api/...` |
 
-As alterações feitas pela API ficam persistidas no banco e sobrevivem à reinicialização.
+Se o destino estiver fora do ar (ou ainda não registrado no Eureka), o Gateway responde **503**.
+Se o cadastro estiver fora do ar e a gestão tentar validar/aprovar, a gestão responde **503**
+`CADASTRO_INDISPONIVEL` (não confundir com **404** de aeroporto/aerovia inexistente).
 
-**Propriedades úteis** (como variável de ambiente ou `--propriedade=valor`):
+As alterações feitas pela API ficam no banco de cada serviço e sobrevivem à reinicialização.
+
+**Propriedades úteis** (variável de ambiente ou `--propriedade=valor`):
 
 | Propriedade | Padrão | Uso |
 |---|---|---|
-| `PORT` (variável de ambiente) | `8080` | Porta HTTP. Use outra, por exemplo `PORT=8081`, se a 8080 estiver ocupada (XAMPP/Apache costuma usá-la); ajuste também `@base` no `demo.http` |
-| `app.carga-inicial.habilitada` | `true` | Cria os planos iniciais se a base não tiver planos |
-| `app.relogio.instante-fixo` | vazio (relógio real) | Fixa o "agora", por exemplo `2026-11-30T12:00:00`, para simular datas |
+| `PORT` | 8081 / 8082 / 8083 conforme o serviço | Porta HTTP do processo |
+| `app.carga-inicial.habilitada` | `true` (gestão) | Cria os planos iniciais se a base de gestão não tiver planos |
+| `app.cadastro.http.enabled` | `true` (gestão) | Malha via `cadastro-rede`; exige cadastro no ar na carga |
+| `app.rabbit.enabled` | `true` | Publicação AMQP; `false` nos testes |
+| `app.outbox.worker.enabled` | `true` | Drena a outbox; exige Rabbit para concluir o envio |
+| `app.relogio.instante-fixo` | vazio | Fixa o "agora", por exemplo `2026-11-30T12:00:00` |
 
 ## 4. Demonstração
 
 Abra [docs/demo/demo.http](docs/demo/demo.http) no VS Code, com a extensão **REST Client**, ou no IntelliJ, e
-execute as requisições em ordem. Cada uma traz o resultado esperado. Também dá para usar o Swagger UI, curl ou
-Postman.
+execute as requisições em ordem. O roteiro usa o Gateway como caminho principal:
+
+- `http://localhost:8080/gestao/api`
+- `http://localhost:8080/cadastro/api`
+- `http://localhost:8080/registro/api`
+
+Há comentários do checklist do enunciado §7 (itens 1–11). Acesso direto (`8081`/`8082`/`8083`) fica só para
+debug. Cada requisição traz o resultado esperado.
 
 | Cenário do enunciado | Seção do roteiro |
 |---|---|

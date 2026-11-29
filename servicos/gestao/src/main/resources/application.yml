@@ -1,0 +1,75 @@
+spring:
+  application:
+    name: gestao-planos
+  config:
+    # Variáveis DB_URL/DB_USERNAME/DB_PASSWORD podem vir do ambiente ou de .env na raiz do repositório.
+    import: optional:file:../../.env[.properties]
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/gestao}
+    username: ${DB_USERNAME:planosdevoo}
+    password: ${DB_PASSWORD:planosdevoo}
+    hikari:
+      maximum-pool-size: 5
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+  flyway:
+    locations: classpath:db/migration
+  mvc:
+    problemdetails:
+      enabled: true
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+
+server:
+  port: ${PORT:8081}
+
+eureka:
+  instance:
+    prefer-ip-address: true
+  client:
+    service-url:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}
+
+app:
+  # Data usada nas demonstrações de disponibilidade, conflito e reserva.
+  data-referencia: 2026-12-01
+  carga-inicial:
+    habilitada: true
+  relogio:
+    # Opcional: fixa o "agora" do sistema (ex.: 2026-11-01T00:00:00). Vazio = relógio real.
+    instante-fixo:
+  cadastro:
+    http:
+      # true: malha via cadastro-rede (Eureka LoadBalancer, URL lógica http://cadastro-rede / lb://cadastro-rede).
+      # false: InMemory/Fake (testes). Sem persistência local de aeroporto/aerovia.
+      enabled: true
+      base-url: http://cadastro-rede
+      # Timeouts do RestClient para o cadastro: connect ~2s, read ~3s.
+      connect-timeout: 2s
+      read-timeout: 3s
+  rabbit:
+    enabled: true
+  outbox:
+    worker:
+      enabled: true
+    poll-ms: 5000
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
