@@ -39,6 +39,8 @@
 #  9. Restart/reentrega: eventId estável carga-inicial-aprovacao-{id}; UNIQUE no registro
 # 10. Cancelar plano futuro: libera reservas; GET registro do mesmo plano permanece — seção 6 + 0.C
 # 11. Reiniciar apps: dados nos três Postgres sobrevivem
+# Passo a passo de cada falha (como provocar e o que observar): README, "Cenários de falha e o que observar".
+# Mensagem inválida publicada na fila vai para aprovacoes.dlq (sem loop). Porta 8080 ocupada: Gateway com PORT=8090.
 #
 # Para debug sem Gateway, troque @base para {{directGestao}}.
 

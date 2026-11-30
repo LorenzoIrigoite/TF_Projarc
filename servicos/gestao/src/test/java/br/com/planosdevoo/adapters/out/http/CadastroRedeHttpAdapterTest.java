@@ -67,6 +67,27 @@ class CadastroRedeHttpAdapterTest {
     }
 
     @Test
+    void cadastroIndisponivelQuandoEurekaNaoTemInstancia() {
+        // Observado na demo com RestClient @LoadBalanced após cadastro-rede sair do registro.
+        assertSemInstanciaVira503(new IllegalArgumentException("Service Instance cannot be null, serviceId: cadastro-rede"));
+        assertSemInstanciaVira503(new IllegalStateException("No instances available for cadastro-rede"));
+    }
+
+    private static void assertSemInstanciaVira503(RuntimeException doLoadBalancer) {
+        RestClient semInstancia = RestClient.builder()
+                .baseUrl("http://cadastro-rede")
+                .requestInterceptor((req, corpo, execucao) -> {
+                    throw doLoadBalancer;
+                })
+                .build();
+        CadastroAeroviaHttpAdapter aerovias = new CadastroAeroviaHttpAdapter(semInstancia);
+
+        assertThatThrownBy(() -> aerovias.buscar("R1"))
+                .isInstanceOf(CadastroIndisponivelException.class)
+                .hasMessage(CadastroHttpSupport.MENSAGEM_INDISPONIVEL);
+    }
+
+    @Test
     void mapeiaJsonDeAeroporto() throws InterruptedException {
         servidor.enqueue(new MockResponse()
                 .setHeader("Content-Type", "application/json")

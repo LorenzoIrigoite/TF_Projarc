@@ -2,9 +2,16 @@ spring:
   application:
     name: api-gateway
   cloud:
+    loadbalancer:
+      cache:
+        ttl: 5s
     gateway:
       server:
         webflux:
+          # Destino que não aceita conexão ou não responde vira erro rápido (504 por timeout).
+          httpclient:
+            connect-timeout: 2000
+            response-timeout: 10s
           discovery:
             locator:
               enabled: false
@@ -29,11 +36,15 @@ spring:
                 - StripPrefix=1
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 eureka:
   instance:
     prefer-ip-address: true
+    # Heartbeat curto: instância derrubada some do registro em ~15 s (padrão: 90 s).
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 15
   client:
+    registry-fetch-interval-seconds: 5
     service-url:
       defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}

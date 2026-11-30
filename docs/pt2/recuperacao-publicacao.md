@@ -22,7 +22,11 @@ Se a validação recusa a aprovação (`PlanoReprovadoException`) ou a TX aborta
 
 ## Worker e broker
 
-`OutboxAprovacaoWorker` relê `PENDENTE` e chama `BrokerAprovacao`. `BrokerAprovacaoRabbit` publica com `RabbitTemplate` (mensagem persistente + publisher confirms). Se o broker confirmar (ack), o worker marca `PUBLICADO`; nack/timeout ou exceção no envio **mantêm `PENDENTE`** (com `ultimoErro` observável) para a próxima rodada do poll — assim a demo §7.8 recupera após o broker voltar.
+`OutboxAprovacaoWorker` relê `PENDENTE` e chama `BrokerAprovacao`. `BrokerAprovacaoRabbit` publica com `RabbitTemplate` (mensagem persistente + publisher confirms + `mandatory`). Se o broker confirmar (ack) **e** a mensagem tiver chegado a uma fila, o worker marca `PUBLICADO`; nack/timeout, exceção no envio ou mensagem devolvida por falta de fila (`NO_ROUTE`) **mantêm `PENDENTE`** (com `ultimoErro`/log observável) para a próxima rodada do poll — assim a demo §7.8 recupera após o broker voltar. No caso `NO_ROUTE` (fila apagada), a topologia é redeclarada antes da nova tentativa.
+
+`PUBLICADO` significa "confirmado pelo broker", não "gravado no registro": a gravação é posterior e idempotente (`contrato-registro.md`).
+
+Para observar na demonstração: `select event_id, status, publicado_em, ultimo_erro from outbox_aprovacao order by id;` na base da gestão, os logs `WARN` do worker e a fila `aprovacoes` no management do RabbitMQ.
 
 Com `app.rabbit.enabled=false` (perfil `test`) usa-se `BrokerAprovacaoNaoLigado`: não envia e devolve `false`. Os testes também excluem `RabbitAutoConfiguration` para não exigir broker vivo.
 
@@ -35,7 +39,9 @@ Propriedades: `app.rabbit.enabled` (padrão `true`; `false` nos testes), `app.ou
 | Exchange | `aprovacoes.exchange` | topic, durable |
 | Queue | `aprovacoes` | durable |
 | Routing key | `aprovacao.efetivada` | binding exchange → queue |
+| Dead letter | `aprovacoes.dlx` → `aprovacoes.dlq` | mensagens inválidas rejeitadas pelo registro |
 | Mensagens | persistentes | `deliveryMode=PERSISTENT` |
 | Confirms | `spring.rabbitmq.publisher-confirm-type=correlated` | ack → `PUBLICADO` |
+| Returns | `spring.rabbitmq.template.mandatory=true` | sem fila de destino → continua `PENDENTE` |
 
 Conexão local: `localhost:5672`, usuário/senha `guest`/`guest` (docker-compose `rabbitmq`). Consumidor: `registro-aprovacoes` (`servicos/registro`, contrato em `contrato-registro.md`).

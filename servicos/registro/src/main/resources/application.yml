@@ -13,8 +13,15 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      hibernate:
+        # Schema próprio: mesmo que o DB_URL aponte para o mesmo servidor/base da gestão (ex.: Supabase),
+        # as tabelas e o histórico do Flyway deste serviço ficam separados.
+        default_schema: registro
   flyway:
     locations: classpath:db/migration
+    schemas: registro
+    default-schema: registro
   mvc:
     problemdetails:
       enabled: true
@@ -37,7 +44,11 @@ server:
 eureka:
   instance:
     prefer-ip-address: true
+    # Heartbeat curto: instância derrubada some do registro em ~15 s (padrão: 90 s).
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 15
   client:
+    registry-fetch-interval-seconds: 5
     service-url:
       defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}
 

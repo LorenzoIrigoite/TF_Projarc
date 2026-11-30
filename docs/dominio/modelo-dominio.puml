@@ -6,7 +6,7 @@ skinparam packageStyle rectangle
 skinparam shadowing false
 hide empty members
 
-package "rede" {
+package "rede (cadastro mestre no cadastro-rede)" as rede {
   class Aeroporto <<value object>> {
     codigo : String {id, 3–4 letras}
     nome : String
@@ -23,6 +23,13 @@ package "rede" {
   }
   Aerovia "*" --> "1" Aeroporto : origem
   Aerovia "*" --> "1" Aeroporto : destino
+  note bottom of Aerovia
+    PT2: aeroportos, vagas cadastradas e aerovias
+    pertencem ao microsserviço cadastro-rede.
+    A gestão obtém estes objetos por HTTP
+    (portas AeroportoRepository / AeroviaRepository)
+    e guarda só os identificadores (código, id).
+  end note
 }
 
 class Altitude <<value object>> {
@@ -131,9 +138,9 @@ package "plano" {
 
 PlanoDeVoo "*" --> "1" Piloto
 PlanoDeVoo "*" --> "1" Aeronave
-PlanoDeVoo "*" --> "1" Aeroporto : origem
-PlanoDeVoo "*" --> "1" Aeroporto : destino
-Trecho "*" --> "1" Aerovia
+PlanoDeVoo "*" ..> "1" Aeroporto : origem (código)
+PlanoDeVoo "*" ..> "1" Aeroporto : destino (código)
+Trecho "*" ..> "1" Aerovia : aeroviaId
 Trecho --> "1" Altitude
 
 package "tempo" {
@@ -235,4 +242,32 @@ ContextoValidacao --> PlanoDeVoo
 ContextoValidacao --> Aeronave
 ContextoValidacao --> Trajetoria
 ContextoValidacao --> ConsultaOcupacao
+
+package "aprovacao (porta de saída, PT2)" {
+  class AprovacaoEfetivada <<snapshot / mensagem>> {
+    eventId : String
+    planoId : long
+    aprovadoEm : LocalDateTime
+    contractVersion : String
+    criadorId, pilotoId : long
+    aeronave : AeronaveAprovada
+    origem, destino : String
+    partidaPrevista : LocalDateTime
+    trechos : List<TrechoAprovado>
+    pousos, sobrevoos, vagas, permanencias
+    --
+    {static} de(eventId, aprovadoEm, plano, trajetoria, piloto, aeronave)
+  }
+  interface AprovacaoPublisher <<port>> {
+    publicar(a : AprovacaoEfetivada)
+  }
+  AprovacaoPublisher ..> AprovacaoEfetivada
+  note bottom of AprovacaoEfetivada
+    Cópia dos dados no instante da aprovação.
+    Gravada na outbox na mesma transação do aprovar;
+    consumida pelo registro-aprovacoes via RabbitMQ.
+  end note
+}
+AprovacaoEfetivada ..> PlanoDeVoo : copia
+AprovacaoEfetivada ..> Trajetoria : horários calculados
 @enduml

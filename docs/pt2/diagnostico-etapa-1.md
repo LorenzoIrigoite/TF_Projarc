@@ -1,5 +1,11 @@
 # Diagnóstico dos acoplamentos — Etapa 1 (PT2)
 
+> **Leitura:** este documento registra a análise feita na Etapa 1 e foi atualizado ao longo das etapas seguintes.
+> Onde ele cita `NoOpAprovacaoPublisher`, UUID na carga inicial ou malha via JPA, descreve o estado **da Etapa 1**.
+> Estado final: a malha vem do `cadastro-rede` por HTTP (Etapa 3, [migracao-referencias-rede.md](migracao-referencias-rede.md)),
+> a publicação usa outbox + RabbitMQ (Etapa 4, [recuperacao-publicacao.md](recuperacao-publicacao.md)) e a carga inicial
+> usa `eventId` estável `carga-inicial-aprovacao-{planoId}`. O mapeamento das etapas está no [README](../../README.md#evolução-por-etapas).
+
 Documento exigido pelo enunciado da Parte 2, §4 Etapa 1, e pela especificação §2.3.
 Base: código atual em `servicos/gestao` (monólito PT1, aplicação `gestao-planos`, porta 8081).
 Entrada da demo após Eureka/Gateway: `http://localhost:8080/gestao/api` (8081 continua acesso direto).

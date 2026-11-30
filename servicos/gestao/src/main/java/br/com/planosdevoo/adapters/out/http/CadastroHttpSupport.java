@@ -73,6 +73,11 @@ final class CadastroHttpSupport {
             throw new CadastroIndisponivelException(MENSAGEM_INDISPONIVEL, e);
         } catch (RestClientException e) {
             throw new CadastroIndisponivelException(MENSAGEM_INDISPONIVEL, e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            // LoadBalancer sem instância de cadastro-rede no Eureka: o interceptor lança
+            // IllegalArgumentException ("Service Instance cannot be null") ou IllegalStateException
+            // ("No instances available"), não RestClientException. O domínio só lança DadosInvalidosException.
+            throw new CadastroIndisponivelException(MENSAGEM_INDISPONIVEL, e);
         }
     }
 }

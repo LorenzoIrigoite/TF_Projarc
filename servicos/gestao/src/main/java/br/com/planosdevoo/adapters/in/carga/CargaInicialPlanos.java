@@ -1,5 +1,6 @@
 package br.com.planosdevoo.adapters.in.carga;
 
+import br.com.planosdevoo.application.CadastroIndisponivelException;
 import br.com.planosdevoo.application.port.out.AprovacaoEfetivada;
 import br.com.planosdevoo.application.service.DadosTrecho;
 import br.com.planosdevoo.application.service.NovoPlano;
@@ -7,12 +8,15 @@ import br.com.planosdevoo.application.service.PlanoDeVooService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -26,6 +30,10 @@ import java.util.List;
  *
  * <p>Data de referência: 2026-12-01 — ocupa as 8 aerovias da malha inicial em horários conhecidos,
  * deixando a maior parte das altitudes e vagas livre.
+ *
+ * <p>Se o cadastro ainda não estiver no Eureka (subida simultânea dos serviços), a carga inteira é
+ * desfeita e repetida após {@code app.carga-inicial.intervalo-tentativas}, até
+ * {@code app.carga-inicial.tentativas} vezes, em vez de derrubar a aplicação.
  */
 @Component
 @ConditionalOnProperty(name = "app.carga-inicial.habilitada", havingValue = "true")
@@ -36,15 +44,39 @@ public class CargaInicialPlanos implements ApplicationRunner {
 
     private final PlanoDeVooService servico;
     private final Clock relogio;
+    private final TransactionTemplate transacao;
+    private final int tentativas;
+    private final Duration intervalo;
 
-    public CargaInicialPlanos(PlanoDeVooService servico, Clock relogio) {
+    public CargaInicialPlanos(PlanoDeVooService servico, Clock relogio, PlatformTransactionManager transacoes,
+                              @Value("${app.carga-inicial.tentativas:24}") int tentativas,
+                              @Value("${app.carga-inicial.intervalo-tentativas:5s}") Duration intervalo) {
         this.servico = servico;
         this.relogio = relogio;
+        this.transacao = new TransactionTemplate(transacoes);
+        this.tentativas = Math.max(1, tentativas);
+        this.intervalo = intervalo;
     }
 
     @Override
-    @Transactional
-    public void run(ApplicationArguments args) {
+    public void run(ApplicationArguments args) throws InterruptedException {
+        for (int tentativa = 1; ; tentativa++) {
+            try {
+                transacao.executeWithoutResult(status -> carregar());
+                return;
+            } catch (CadastroIndisponivelException e) {
+                if (tentativa >= tentativas) {
+                    throw e;
+                }
+                LOG.warn("Carga inicial: cadastro-rede indisponível (tentativa {}/{}); nova tentativa em {}s",
+                        tentativa, tentativas, intervalo.toSeconds());
+                Thread.sleep(intervalo.toMillis());
+            }
+        }
+    }
+
+    /** Uma única transação: falha em qualquer plano desfaz a carga inteira. */
+    private void carregar() {
         if (servico.existeAlgum()) {
             LOG.info("Carga inicial de planos ignorada: já existem planos na base");
             return;

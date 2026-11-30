@@ -9,7 +9,7 @@ Person(usuario, "Planejador / Administrador", "Opera planos, malha e consultas")
 System_Ext(cliente, "Cliente HTTP", "Swagger UI, REST Client, curl")
 
 System_Boundary(sistema, "Sistema de Planos de Voo") {
-  Container(gateway, "API Gateway", "Java 21, Spring Cloud Gateway, porta 8080", "Única entrada HTTP da demo. Rotas /gestao/**, /cadastro/**, /registro/** (StripPrefix=1) para lb:// pelo Eureka.")
+  Container(gateway, "API Gateway", "Java 21, Spring Cloud Gateway, porta 8080", "Única entrada HTTP da demo. Rotas /gestao/**, /cadastro/**, /registro/** (StripPrefix=1) para lb:// pelo Eureka. Destino indisponível → 503.")
   Container(eureka, "Eureka", "Netflix Eureka, porta 8761", "Catálogo de instâncias. Não transporta tráfego de negócio nem mensagens de aprovação.")
   Container(gestao, "gestao-planos", "Java 21, Spring Boot 3.5, porta 8081", "Planos, reservas, frota, carga inicial, outbox. Consulta malha por HTTP. Publica aprovação efetivada.")
   Container(cadastro, "cadastro-rede", "Java 21, Spring Boot 3.5, porta 8082", "Aeroportos, vagas cadastradas e aerovias. Carga POA…R8 via Flyway.")
@@ -17,7 +17,7 @@ System_Boundary(sistema, "Sistema de Planos de Voo") {
   ContainerDb(dbGestao, "PostgreSQL gestao", "Postgres 16", "Planos, trechos, reservas, frota, outbox. Sem cadastro mestre de malha.")
   ContainerDb(dbCadastro, "PostgreSQL cadastro", "Postgres 16", "Aeroportos e aerovias. Sem ocupação.")
   ContainerDb(dbRegistro, "PostgreSQL registro", "Postgres 16", "aprovacao_registrada (event_id UNIQUE).")
-  Container(rabbit, "RabbitMQ", "AMQP 0.9.1, porta 5672 (UI 15672)", "Exchange aprovacoes.exchange, fila aprovacoes, routing key aprovacao.efetivada. Mensagens persistentes.")
+  Container(rabbit, "RabbitMQ", "AMQP 0.9.1, porta 5672 (UI 15672)", "Exchange aprovacoes.exchange, fila aprovacoes, routing key aprovacao.efetivada. Mensagens persistentes. Inválidas → aprovacoes.dlq.")
 }
 
 Rel(usuario, cliente, "Usa")
