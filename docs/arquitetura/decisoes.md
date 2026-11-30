@@ -164,9 +164,11 @@ carga que termina às 06:00, nem o arredondamento de distância ÷ velocidade.
 
 **Contexto.** O enunciado proíbe alterar ou excluir aerovias. Planos aprovados, cancelados ou abandonados devem preservar suas informações.
 
-**Decisão.** Não há endpoints de alteração ou exclusão para aerovias (que também são `@Immutable` no JPA), aeronaves e pilotos.
+**Decisão.** Não há endpoints de alteração ou exclusão para aerovias, aeronaves e pilotos.
 A trajetória de um plano é sempre recalculada a partir desses dados imutáveis, então os horários exibidos para
 um plano finalizado nunca mudam. Um identificador duplicado retorna 409.
+*PT2:* as aerovias passaram para o `cadastro-rede`, que mantém a mesma regra (só `POST`; `409` para id repetido).
+A gestão as obtém por HTTP; a imutabilidade no cadastro é o que garante que o recálculo continue estável.
 
 **Alternativas.** Gravar uma cópia (snapshot) dos horários calculados em cada plano: é redundante se as fontes são imutáveis.
 
@@ -174,8 +176,10 @@ um plano finalizado nunca mudam. Um identificador duplicado retorna 409.
 
 ## D10. Referências inexistentes são rejeitadas na edição (404)
 
-**Decisão.** Piloto, aeronave, aeroportos e aerovias informados em um plano precisam existir, senão a resposta é `404`. Isso também é garantido
-por chaves estrangeiras. A validação do plano trata apenas das regras de negócio.
+**Decisão.** Piloto, aeronave, aeroportos e aerovias informados em um plano precisam existir, senão a resposta é `404`.
+Piloto e aeronave continuam garantidos por chaves estrangeiras na base da gestão. *PT2:* aeroportos e aerovias são
+verificados por HTTP no `cadastro-rede` (as FKs saíram em `V4`); se o cadastro não responde, a resposta é
+`503 CADASTRO_INDISPONIVEL`, distinta do `404`. A validação do plano trata apenas das regras de negócio.
 
 **Justificativa.** Integridade referencial não é uma "regra de validação do plano". Rejeitar na entrada evita estados inconsistentes.
 
@@ -187,6 +191,10 @@ por chaves estrangeiras. A validação do plano trata apenas das regras de negó
 - PostgreSQL. Na demonstração, um Supabase gerenciado (Session pooler, porta 5432, TLS).
 - Alternativa local documentada com `docker-compose.yml`.
 - O esquema e os dados de rede e frota são versionados por **Flyway** (`V1__esquema.sql`, `V2__rede_frota_inicial.sql`, `V3__sequencias_reservas.sql`).
+  *PT2:* a gestão ganhou `V4` (remove FKs e tabelas da malha) e `V5` (outbox). Cada serviço tem as próprias migrações
+  e base: no Docker, as bases `gestao`, `cadastro` e `registro`; num único Postgres (Supabase), a gestão fica no schema
+  `public` e cadastro e registro nos schemas `cadastro` e `registro` (`spring.flyway.schemas` +
+  `hibernate.default_schema`), com histórico do Flyway separado.
 - O Hibernate só valida o mapeamento (`ddl-auto=validate`).
 - As credenciais vêm de variáveis de ambiente (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`).
 - Os testes de integração usam H2 em modo PostgreSQL, com as mesmas migrações.
@@ -228,6 +236,8 @@ de referência. As ocupações devem ser *consequência* dos planos aprovados.
 
 **Decisão.**
 - **Recursos:** `/api/aeroportos`, `/api/aerovias`, `/api/pilotos`, `/api/aeronaves`, `/api/planos` e `/api/disponibilidade`.
+  *PT2:* `/api/aeroportos` e `/api/aerovias` saíram da gestão e são do `cadastro-rede` (via Gateway: `/cadastro/api/...`);
+  o histórico de aprovações é `/api/aprovacoes` no `registro-aprovacoes` (`/registro/api/...`).
 - **Percurso:**
   - `PUT /planos/{id}/trechos` substitui todo o percurso;
   - `POST` acrescenta um trecho;
@@ -282,6 +292,27 @@ propriedade separada, HTTP síncrono para a malha e publicação assíncrona das
 HTTP para o cadastro é síncrono (`lb://cadastro-rede`). Envio AMQP e persistência no registro são eventuais.
 Cancelamento não publica nem apaga o histórico remoto. `criadorId` = `pilotoId`.
 
+**Autenticação e propriedade dos planos.** O enunciado da PT1 não define usuários, login nem dono de plano, e a
+solução da PT1 não adotou autenticação (D15). A PT2 pede manter "as regras de autenticação e autorização já
+adotadas": o Gateway apenas encaminha, sem acrescentar nem remover controle de acesso, e as restrições de estado
+dos planos (só `EM_EDICAO` se edita, só `APROVADO` futuro se cancela) continuam na gestão. O piloto do plano é
+quem o identifica (`criadorId` = `pilotoId` na mensagem). Um provedor de identidade não é exigido.
+
+**Tratamento de falhas (decisões tomadas para a demonstração de falha e recuperação).**
+
+| Falha | Comportamento | Onde |
+|---|---|---|
+| Cadastro fora do ar ou fora do Eureka | Gestão responde `503 CADASTRO_INDISPONIVEL` (não `500`, não `404`); validação e aprovação não prosseguem | `CadastroHttpSupport.chamar` converte erros de conexão e "sem instância" do LoadBalancer |
+| Cadastro ainda não registrado quando a gestão sobe | A carga inicial (uma transação) é desfeita e repetida a cada 5 s, até 24 vezes, em vez de derrubar a aplicação | `CargaInicialPlanos` |
+| Serviço caído sem se desregistrar | Gateway responde `503` (conexão recusada vira 503); Eureka remove a instância em ~15–30 s | `DestinoIndisponivelFilter`; heartbeat 5 s, expiração 15 s, self-preservation desligada |
+| Broker fora do ar | A aprovação é confirmada; a linha da outbox fica `PENDENTE` com `ultimo_erro` e é reenviada quando o broker volta | `OutboxAprovacaoWorker` |
+| Broker aceita mas não há fila (ex.: fila apagada) | `mandatory=true`: a mensagem volta, não conta como publicada; a topologia é redeclarada e o envio repetido | `BrokerAprovacaoRabbit` |
+| Gestão interrompida após aprovar | A intenção de envio está na outbox, na mesma transação; o worker a publica ao reiniciar | `OutboxAprovacaoPublisher` |
+| Registro fora do ar | Mensagens ficam na fila durável e são consumidas na volta | fila `aprovacoes` |
+| Falha ao gravar no registro | Sem ACK: a mensagem volta à fila e é reprocessada | `AprovacaoListener` |
+| Mensagem inválida (JSON quebrado, sem `eventId`) | Rejeitada sem requeue → `aprovacoes.dlq` (não entra em loop) | `AprovacaoListener` + DLX `aprovacoes.dlx` |
+| Reentrega / reenvio | Idempotente por `eventId` (`UNIQUE`) | `RegistroAprovacaoService` |
+
 **Documentos PT2** (não repetir o contrato aqui):
 
 | Arquivo | Papel |
@@ -299,4 +330,5 @@ C4 atualizado em [c4/](c4/). Sequência de subida e portas no [README](../../REA
 
 - Impedir que a mesma aeronave ou o mesmo piloto estejam em planos sobrepostos (não exigido pelo enunciado).
 - Exigir partida futura na aprovação (não exigido; permite registrar um voo já executado).
-- Determinação automática de rota, autenticação, frontend e gestão de desuso de aerovias.
+- Determinação automática de rota, autenticação, frontend e gestão de desuso de aerovias. A autenticação não é exigida
+  pelo enunciado da PT1; na PT2 a ausência é preservada (ver seção PT2).

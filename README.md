@@ -43,6 +43,21 @@ adapters.out.persistence / messaging / http ── implementa ──▶ applicat
 
 Contratos e recuperação: [docs/pt2/](docs/pt2/).
 
+## Evolução por etapas
+
+A Parte 2 foi desenvolvida em sequência, numa única sessão de trabalho, e entregue em um commit. Os pontos de
+evolução das quatro etapas ficam identificados pelo que cada uma acrescentou:
+
+| Etapa | O que acrescentou | Código | Evidências (testes e docs) |
+|---|---|---|---|
+| **1. Preparar o monólito** | Portas para a malha e para a publicação da aprovação; snapshot `AprovacaoEfetivada`; publicação chamada só no fim de `aprovar`, na mesma transação | `application.port.out.AeroportoRepository`, `AeroviaRepository`, `AprovacaoPublisher`, `AprovacaoEfetivada`; `PlanoDeVooService.aprovar` | `PlanoDeVooServiceAprovacaoPublisherTest` + toda a suíte da PT1 (domínio, `AprovacaoAtomicaIntegracaoTest`, `ApiIntegracaoTest`); [diagnóstico](docs/pt2/diagnostico-etapa-1.md) |
+| **2. Gateway e Eureka** | Servidor de nomes, Gateway com rotas `lb://` e `StripPrefix`, registro da gestão no Eureka, `503` para destino indisponível | `infra/eureka`, `infra/gateway` (`application.yml`, `DestinoIndisponivelFilter`); bloco `eureka:` dos serviços | Demonstração §7.2 ([demo.http](docs/demo/demo.http), seção 2); [C4 contêineres](docs/arquitetura/c4/2-conteineres.svg) |
+| **3. Extrair o cadastro** | Serviço `cadastro-rede` com API e banco próprios; adaptadores HTTP nas mesmas portas da Etapa 1; FKs e tabelas da malha removidas da gestão | `servicos/cadastro`; `servicos/gestao/.../adapters/out/http`; migração `V4__remover_fk_e_tabelas_rede.sql` | `CadastroApiTest`, `CadastroRedeHttpAdapterTest`, `CadastroIndisponivelApiTest`, `CargaInicialTentativasTest`; [contrato](docs/pt2/contrato-cadastro.md), [migração](docs/pt2/migracao-referencias-rede.md) |
+| **4. Registro assíncrono** | Outbox transacional, worker com publisher confirms, topologia RabbitMQ com DLQ, serviço `registro-aprovacoes` idempotente | `V5__outbox_aprovacao.sql`, `adapters/out/messaging`; `servicos/registro` | `OutboxAprovacaoIntegracaoTest`, `BrokerAprovacaoRabbitTest`, `RabbitHabilitadoContextoTest`, `RegistroAprovacaoServiceTest`, `AprovacaoListenerTest`, `AprovacaoApiTest`; [mensagem](docs/pt2/contrato-mensagem-aprovacao.md), [recuperação](docs/pt2/recuperacao-publicacao.md), [registro](docs/pt2/contrato-registro.md) |
+
+Em cada etapa a regra foi a mesma: o domínio (`domain`) e as regras de validação não mudaram; HTTP, descoberta e
+AMQP entraram apenas em adaptadores atrás das portas criadas na Etapa 1.
+
 ## Estrutura
 
 ```
@@ -73,7 +88,10 @@ passo manual.
 ### Opção A — Supabase (PostgreSQL gerenciado)
 
 Use a string do **Session pooler** (porta 5432), que fica em *Connect* no painel do Supabase. Crie um arquivo
-`.env` na raiz; ele não é versionado e é lido automaticamente pela aplicação:
+`.env` na raiz; ele não é versionado e é lido automaticamente pelos três serviços. Como todos usam a mesma base,
+cada serviço tem o **próprio schema**: gestão em `public`, cadastro em `cadastro` e registro em `registro`
+(criados pelo Flyway na primeira inicialização, cada um com o seu histórico de migrações). Nenhum serviço lê
+tabelas de outro schema.
 
 ```properties
 DB_URL=jdbc:postgresql://aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require
@@ -114,9 +132,10 @@ A carga inicial de planos só roda quando **não há nenhum plano** na base. Par
 
 - **Docker:** `docker compose down -v && docker compose up -d`.
 - **Supabase:** no SQL Editor, execute
-  `drop schema public cascade; create schema public; grant all on schema public to postgres, anon, authenticated, service_role;`
+  `drop schema public cascade; create schema public; grant all on schema public to postgres, anon, authenticated, service_role; drop schema if exists cadastro cascade; drop schema if exists registro cascade;`
 
-Depois, reinicie a aplicação.
+Depois, reinicie os serviços. Recrie as três bases juntas: se só a gestão for zerada, o registro já terá os
+`eventId` estáveis da carga inicial (`carga-inicial-aprovacao-{id}`) e manterá as cópias antigas, sem duplicar.
 
 ## 2. Compilar e testar
 
@@ -127,6 +146,8 @@ têm testes de API/idempotência. Nenhum desses testes exige Postgres ou Rabbit 
 cd servicos/gestao && ./mvnw clean verify     # Windows: .\mvnw.cmd clean verify
 cd servicos/cadastro && ./mvnw clean verify
 cd servicos/registro && ./mvnw clean verify
+cd infra/eureka && ./mvnw clean verify
+cd infra/gateway && ./mvnw clean verify
 ```
 
 ## 3. Executar (sequência completa)
@@ -134,8 +155,16 @@ cd servicos/registro && ./mvnw clean verify
 Ordem do plano: **docker compose → Eureka → Gateway → gestão → cadastro → registro**.
 
 Com `app.cadastro.http.enabled=true` (padrão), a **carga inicial da gestão** consulta a malha no cadastro.
-O cadastro precisa estar no ar **antes** dessa carga; senão a aprovação dos planos iniciais falha com
-`503 CADASTRO_INDISPONIVEL`. Na prática, suba o cadastro **antes** da gestão.
+Suba o cadastro **antes** da gestão. Se o cadastro ainda não estiver registrado no Eureka, a carga é desfeita e
+repetida a cada 5 s por até ~2 min (`app.carga-inicial.tentativas`), com log `WARN`; só depois disso a gestão
+desiste e não sobe.
+
+> **Porta 8080 ocupada?** (por exemplo, Apache/XAMPP no Windows) Suba o Gateway com `PORT=8090` e troque
+> `8080` por `8090` no topo do [demo.http](docs/demo/demo.http).
+>
+> **RabbitMQ reaproveitado:** a fila `aprovacoes` agora tem dead letter (`aprovacoes.dlq`). Se o broker já tiver a
+> fila antiga, apague-a no management ou recrie o contêiner (`docker compose down && docker compose up -d`);
+> senão os serviços registram `PRECONDITION_FAILED` ao declará-la.
 
 RabbitMQ (compose) precisa estar no ar para o worker da outbox drenar `PENDENTE` até `PUBLICADO` e o
 registro gravar o histórico.
@@ -186,9 +215,28 @@ Rotas do Gateway (`StripPrefix=1`):
 | `/cadastro/**` | `lb://cadastro-rede` → `http://localhost:8080/cadastro/api/...` |
 | `/registro/**` | `lb://registro-aprovacoes` → `http://localhost:8080/registro/api/...` |
 
-Se o destino estiver fora do ar (ou ainda não registrado no Eureka), o Gateway responde **503**.
-Se o cadastro estiver fora do ar e a gestão tentar validar/aprovar, a gestão responde **503**
-`CADASTRO_INDISPONIVEL` (não confundir com **404** de aeroporto/aerovia inexistente).
+Se o destino estiver fora do ar (ou ainda não registrado no Eureka), o Gateway responde **503**, inclusive no
+intervalo em que uma instância caída ainda aparece no Eureka (heartbeat de 5 s, expiração em 15 s).
+Se o cadastro estiver fora do ar e a gestão tentar consultar, validar ou aprovar um plano, a gestão responde **503**
+`CADASTRO_INDISPONIVEL` (não confundir com **404** de aeroporto/aerovia inexistente) e nada é reservado.
+
+**Portas publicadas.** Todos os processos escutam em `localhost`. O cliente da demonstração usa só o Gateway
+(`8080`); as portas `8081`–`8083` continuam acessíveis para depuração e para o "cliente HTTP independente" do
+cadastro (o Gateway não impede acesso direto). Eureka (`8761`) e RabbitMQ management (`15672`) são para observação.
+
+### Cenários de falha e o que observar
+
+| Cenário (enunciado §7) | Como provocar | Resultado esperado |
+|---|---|---|
+| 4 — cadastro indisponível | Parar o `cadastro-rede` e validar/aprovar um plano | `503 CADASTRO_INDISPONIVEL`; plano continua `EM_EDICAO`; volta a funcionar segundos após o cadastro subir |
+| 2 — destino do Gateway fora | Parar qualquer serviço e chamar sua rota | `503` do Gateway; a instância some do dashboard do Eureka em ~15–30 s |
+| 7 — consumidor parado | Parar o `registro-aprovacoes`, aprovar um plano | Aprovação `200`; mensagem acumula na fila `aprovacoes`; ao religar o registro, ela é gravada |
+| 8 — broker fora | Parar o RabbitMQ (`docker stop planosdevoo-rabbit`), aprovar | Aprovação `200`; outbox `PENDENTE` com `ultimo_erro` e `WARN` no log; ao religar (`docker start ...`), vira `PUBLICADO` |
+| 8 — produtor interrompido | Aprovar e matar a gestão antes do próximo poll (5 s) | Ao reiniciar, o worker publica a linha `PENDENTE` |
+| 9 — reentrega | Reabrir uma linha já publicada: `update outbox_aprovacao set status='PENDENTE' where event_id='carga-inicial-aprovacao-1';` (ou reenviar o payload pelo management) | O worker publica de novo; log `Aprovação já registrada` no registro e nenhuma linha nova |
+| Mensagem inválida | Publicar `{"x":1}` na fila `aprovacoes` | Log `ERROR`; mensagem vai para `aprovacoes.dlq`, sem loop |
+
+Consulta da outbox (base da gestão): `select event_id, status, publicado_em, ultimo_erro from outbox_aprovacao order by id;`
 
 As alterações feitas pela API ficam no banco de cada serviço e sobrevivem à reinicialização.
 
@@ -196,8 +244,9 @@ As alterações feitas pela API ficam no banco de cada serviço e sobrevivem à 
 
 | Propriedade | Padrão | Uso |
 |---|---|---|
-| `PORT` | 8081 / 8082 / 8083 conforme o serviço | Porta HTTP do processo |
+| `PORT` | 8080 / 8081 / 8082 / 8083 conforme o serviço | Porta HTTP do processo (Gateway: 8080) |
 | `app.carga-inicial.habilitada` | `true` (gestão) | Cria os planos iniciais se a base de gestão não tiver planos |
+| `app.carga-inicial.tentativas` | `24` (gestão) | Repetições da carga (a cada 5 s) enquanto o cadastro não responde |
 | `app.cadastro.http.enabled` | `true` (gestão) | Malha via `cadastro-rede`; exige cadastro no ar na carga |
 | `app.rabbit.enabled` | `true` | Publicação AMQP; `false` nos testes |
 | `app.outbox.worker.enabled` | `true` | Drena a outbox; exige Rabbit para concluir o envio |
@@ -305,3 +354,4 @@ Todas as respostas de erro são `application/problem+json` (RFC 7807) e trazem a
 | 409 `CONFLITO_CONCORRENTE` | Outra alteração simultânea conflitou com a operação. Tente novamente |
 | 422 `PLANO_REPROVADO` | A aprovação falhou nas regras. Traz a lista `violacoes`, e o plano continua em edição, sem reservas |
 | 500 `ERRO_INTERNO` | Erro inesperado. Os detalhes vão só para o log |
+| 503 `CADASTRO_INDISPONIVEL` | Gestão não conseguiu consultar o `cadastro-rede` (fora do ar, sem instância no Eureka, timeout). Nada é reservado |

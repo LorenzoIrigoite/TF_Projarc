@@ -13,10 +13,20 @@ Mesma topologia da gestão:
 | Exchange | `aprovacoes.exchange` (topic, durable) |
 | Queue | `aprovacoes` (durable) |
 | Routing key | `aprovacao.efetivada` |
+| Dead letter | `aprovacoes.dlx` (direct) → `aprovacoes.dlq` (durable) |
 
 Payload: JSON de `docs/pt2/contrato-mensagem-aprovacao.md`. O serviço grava o JSON integral em `payload_json`, extrai `event_id` e `plano_id`.
 
-**ACK:** o listener usa acknowledge automático. O ACK só ocorre depois de `registrar` retornar (gravação concluída). Exceção (JSON inválido, falha de banco) impede o ACK; a mensagem é reenfileirada.
+**ACK:** o listener usa acknowledge automático. O ACK só ocorre depois de `registrar` retornar (gravação concluída).
+
+| Falha no processamento | Resultado |
+|---|---|
+| Falha de banco (gravação não concluída) | Sem ACK; a mensagem volta à fila e é reprocessada até gravar |
+| Mensagem inválida (JSON malformado, sem `eventId` ou `planoId`) | Rejeitada **sem requeue** (`AmqpRejectAndDontRequeueException`) e encaminhada a `aprovacoes.dlq`; log `ERROR` com o motivo. Não entra em loop |
+
+Recuperação de uma mensagem na DLQ: inspecionar pelo RabbitMQ management (`http://localhost:15672`, fila `aprovacoes.dlq`), corrigir a causa e, se for o caso, movê-la de volta para `aprovacoes` (*Move messages*).
+
+> Gestão e registro declaram a fila `aprovacoes` com os mesmos argumentos de dead letter. Se o broker já tiver uma fila `aprovacoes` antiga (sem esses argumentos), apague-a ou recrie o contêiner (`docker compose down && docker compose up -d`); senão a declaração falha com `PRECONDITION_FAILED`.
 
 **Idempotência:** `UNIQUE (event_id)`. O mesmo `eventId` reentregue (reenvio, restart, carga inicial) não cria segunda linha: se a linha já existe, o método retorna sem erro e o ACK segue. Corrida concorrente cai na restrição única e é tratada como já registrado.
 

@@ -1,7 +1,7 @@
 # Contrato da mensagem `AprovacaoEfetivada`
 
 Produtor: **gestão** (`gestao-planos`), somente depois de persistir plano aprovado e reservas.
-Consumidor futuro: **registro-aprovacoes**. Transporte: **RabbitMQ** (`aprovacoes.exchange` → `aprovacoes`, routing key `aprovacao.efetivada`). Sem 2PC.
+Consumidor: **registro-aprovacoes**. Transporte: **RabbitMQ** (`aprovacoes.exchange` → `aprovacoes`, routing key `aprovacao.efetivada`). Sem 2PC.
 
 `contractVersion` é `"1"`. `criadorId` = `pilotoId` (não há criador separado). Cancelamento **não** gera mensagem.
 
@@ -24,15 +24,15 @@ Espelha o record `application.port.out.AprovacaoEfetivada`. Datas em ISO-8601 (`
   "contractVersion": "1",
   "criadorId": 1,
   "pilotoId": 1,
-  "pilotoNome": "Ana",
+  "pilotoNome": "Ana Souza",
   "aeronave": {
     "prefixo": "PR-PAS",
     "categoria": "COMERCIAL_PASSAGEIROS",
-    "velocidadeCruzeiroKmh": 850,
-    "autonomiaKm": 3000,
+    "velocidadeCruzeiroKmh": 800,
+    "autonomiaKm": 1200,
     "empresaManutencao": null,
-    "companhiaAerea": "Exemplo",
-    "capacidadePassageiros": 180,
+    "companhiaAerea": "Céu Azul",
+    "capacidadePassageiros": 120,
     "capacidadeToneladas": null
   },
   "origem": "POA",

@@ -11,8 +11,8 @@ Para renderizar, use `java -jar plantuml.jar -tsvg docs/dominio/*.puml`.
 
 | Conceito | Papel | Decisões de modelagem |
 |---|---|---|
-| `Aeroporto` | Código único, nome e quantidade de vagas | Vagas numeradas de 1..N, sem entidade própria ([D8](../arquitetura/decisoes.md#d8-vagas-numeradas-por-aeroporto)) |
-| `Aerovia` | Ligação **orientada** origem → destino com distância | Imutável; R1 (POA→FLN) e R8 (FLN→POA) são aerovias distintas |
+| `Aeroporto` | Código único, nome e quantidade de vagas | Vagas numeradas de 1..N, sem entidade própria ([D8](../arquitetura/decisoes.md#d8-vagas-numeradas-por-aeroporto)). **PT2:** cadastro mestre no `cadastro-rede`; a gestão recebe o objeto por HTTP e guarda só o código |
+| `Aerovia` | Ligação **orientada** origem → destino com distância | Imutável; R1 (POA→FLN) e R8 (FLN→POA) são aerovias distintas. **PT2:** cadastro mestre no `cadastro-rede`; planos e reservas guardam só o `aeroviaId` |
 | `Altitude` | Value object de 25.000 a 35.000 pés, de 1.000 em 1.000 | Invariante garantida no construtor |
 | `Aeronave` (abstrata) | Prefixo, velocidade de cruzeiro e autonomia | Subclasses por categoria, com atributos próprios ([D3](../arquitetura/decisoes.md#d3-categorias-de-aeronave-e-regras-de-operação-herança--strategy)) |
 | `RestricaoOperacao` | Strategy de regra de operação | `AltitudesPermitidas`, `AltitudeMinima` e `JanelaHoraria`, combináveis por categoria |
@@ -24,6 +24,7 @@ Para renderizar, use `java -jar plantuml.jar -tsvg docs/dominio/*.puml`.
 | `Trajetoria` / `TrechoCalculado` | Horários determinados pelo sistema | Recalculada sempre a partir de dados imutáveis; gera as reservas necessárias |
 | `ReservaAltitude` / `ReservaVaga` | Ocupação de um recurso em um slot | Uma linha por slot; UNIQUE no banco ([D5](../arquitetura/decisoes.md#d5-consistência-da-aprovação-transação-única--restrições-unique-no-banco)) |
 | `ConsultaOcupacao` | Porta para a ocupação atual | Implementada pela persistência; permite testar as regras com dados em memória |
+| `AprovacaoEfetivada` (PT2) | Cópia do plano aprovado: dados, aeronave, trechos e horários calculados | Snapshot imutável gerado em `aprovar`, publicado pela porta `AprovacaoPublisher` (outbox + RabbitMQ). O domínio não conhece o transporte |
 | `ValidadorPlano` / `RegraValidacao` | Regras independentes (Specification) | Acumulam `Violacao(codigo, mensagem, trecho)` ([D4](../arquitetura/decisoes.md#d4-validação-por-regras-independentes-que-acumulam-violações-specification)) |
 
 ## Regras e onde estão implementadas

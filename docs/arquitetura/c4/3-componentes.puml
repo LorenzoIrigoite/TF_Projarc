@@ -16,7 +16,7 @@ Container_Boundary(api, "gestao-planos (Spring Boot)") {
     Component(controllers, "Controllers REST", "Spring Web MVC", "PlanoDeVooController, FrotaController, DisponibilidadeController. Sem cadastro HTTP de malha.")
     Component(erros, "ApiExceptionHandler", "@RestControllerAdvice", "ProblemDetail; 503 CADASTRO_INDISPONIVEL vs 404 RECURSO_NAO_ENCONTRADO.")
     Component(openapi, "Documentação OpenAPI", "springdoc-openapi", "/v3/api-docs e /swagger-ui.html")
-    Component(carga, "CargaInicialPlanos", "ApplicationRunner", "Cria e aprova seed; eventId estável carga-inicial-aprovacao-{planoId}.")
+    Component(carga, "CargaInicialPlanos", "ApplicationRunner", "Cria e aprova seed; eventId estável carga-inicial-aprovacao-{planoId}. Repete se o cadastro ainda não respondeu.")
   }
 
   Boundary(aplicacao, "Aplicação (application)") {
@@ -36,7 +36,7 @@ Container_Boundary(api, "gestao-planos (Spring Boot)") {
   Boundary(saida, "Adaptadores de saída") {
     Component(persist, "Persistence Adapters", "JPA / Flyway", "Planos e reservas; UNIQUE de ocupação.")
     Component(httpCadastro, "Cliente HTTP cadastro", "RestClient + LoadBalancer", "Implementa repositórios de malha; timeout → indisponível.")
-    Component(outbox, "Outbox + worker", "JPA + AMQP", "OutboxAprovacaoPublisher na TX; worker publica com confirms.")
+    Component(outbox, "Outbox + worker", "JPA + AMQP", "OutboxAprovacaoPublisher na TX; worker publica com confirms + mandatory.")
   }
 }
 

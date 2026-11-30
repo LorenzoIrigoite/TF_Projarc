@@ -34,6 +34,17 @@ Mantidos:
 | `true` (default em `application.yml`) | HTTP Task 8: `CadastroAeroportoHttpAdapter` / `CadastroAeroviaHttpAdapter` (`http://cadastro-rede`, Eureka) |
 | `false` (`application-test.yml`) | `InMemoryAeroportoRepository` / `InMemoryAeroviaRepository` com POA/FLN/CWB/GRU e R1–R8. **Sem HTTP.** |
 
+Os adaptadores em memória (`adapters.out.memory`, com `MalhaInicial`) só são carregados com `app.cadastro.http.enabled=false`, usado pelos testes automatizados. Não são um segundo cadastro mestre: não persistem, não têm API e não estão ativos na execução normal, em que a única origem da malha é o `cadastro-rede`.
+
+## Falhas na consulta
+
+| Situação | Resposta da gestão |
+|---|---|
+| Aeroporto/aerovia inexistente (`404` do cadastro) | `404 RECURSO_NAO_ENCONTRADO` |
+| Cadastro sem instância no Eureka, conexão recusada, timeout (connect 2 s, read 3 s) ou `5xx` | `503 CADASTRO_INDISPONIVEL` |
+
+Como a trajetória (horários, reservas) é recalculada a partir da malha, **consultar, validar e aprovar** planos exige o cadastro no ar; sem ele, essas operações respondem `503` e nada é reservado. Pilotos e aeronaves não dependem do cadastro. A disponibilidade (`/api/disponibilidade`) consulta o cadastro para confirmar a aerovia/aeroporto (e o total de vagas) antes de ler a ocupação local.
+
 ## Carga inicial de planos
 
 `CargaInicialPlanos` continua aprovando via `PlanoDeVooService` (portas de aerovia/aeroporto).
